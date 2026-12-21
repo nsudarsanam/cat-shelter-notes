@@ -88,3 +88,57 @@ test('[R24] planPhotoExport gives photos of cats without notes the numbers after
   const photos = [{ catId: 'c', createdAt: 1 }, { catId: 'a', createdAt: 2 }];
   assert.deepEqual(planPhotoExport(shift, photos, cats).map((x) => x.filename), ['01_Pixel.jpg', '02_Olive.jpg']);
 });
+
+// ---- adoption visits ----
+import { visitText, hasText as hasTextL, blockText, clearOldVisitorDetails, withoutVisitorDetails } from '../../js/logic.js';
+
+test('[R38] visitText builds one paragraph from cats, reactions, outcome and notes', () => {
+  const visit = {
+    type: 'visit', viewed: [{ catId: 'a', reaction: 'loved her, she was shy' }, { catId: 'b', reaction: '' }, { catId: 'c', reaction: 'not a fit' }],
+    outcome: 'adopted', outcomeCatId: 'a', text: 'Has a yard.',
+  };
+  assert.equal(visitText(visit, cats), 'A PA came in and looked at Pixel (loved her, she was shy), Dax and Olive (not a fit). Pixel was adopted. Has a yard.');
+});
+
+test('[R38] visitText covers each outcome and a visit with no cats', () => {
+  const v = (o) => visitText({ type: 'visit', viewed: [{ catId: 'a' }], outcome: o.outcome, outcomeCatId: o.cat, text: '' }, cats);
+  assert.equal(v({ outcome: 'looking' }), 'A PA came in and looked at Pixel. They were just looking.');
+  assert.equal(v({ outcome: 'return' }), 'A PA came in and looked at Pixel. They may come back.');
+  assert.equal(v({ outcome: 'application', cat: 'a' }), 'A PA came in and looked at Pixel. They started an application for Pixel.');
+  assert.equal(v({ outcome: 'application' }), 'A PA came in and looked at Pixel. They started an application.');
+  assert.equal(v({ outcome: 'adopted' }), 'A PA came in and looked at Pixel. They adopted a cat.');
+  assert.equal(visitText({ type: 'visit', viewed: [], text: "looking for kittens, we didn't have any" }, cats), "A PA came in. looking for kittens, we didn't have any");
+});
+
+test('[R38] a visit is part of the report in order, and an empty visit is left out', () => {
+  const shift = { blocks: [blk('a', 'Pixel note'), { type: 'visit', viewed: [{ catId: 'b' }], outcome: 'looking' }, { type: 'visit', viewed: [] }] };
+  assert.equal(buildPost(shift, cats), 'Pixel - Pixel note\n\nA PA came in and looked at Dax. They were just looking.');
+  assert.equal(hasTextL({ type: 'visit', viewed: [] }), false);
+  assert.equal(hasTextL({ type: 'visit', viewed: [], outcome: 'return' }), true);
+  assert.equal(blockText({ type: 'visit', viewed: [], text: 'x' }, cats), 'A PA came in. x');
+});
+
+test('[R39] private visitor details never appear in the report text', () => {
+  const visit = { type: 'visit', name: 'Jane Smith', contact: 'jane@example.com', household: 'two kids, a dog', viewed: [{ catId: 'a' }], outcome: 'looking' };
+  const text = buildPost({ blocks: [visit] }, cats);
+  for (const secret of ['Jane', 'Smith', 'jane@example.com', 'kids', 'dog']) assert.ok(!text.includes(secret), secret);
+});
+
+test('[R39] backups drop visitor details but keep the rest of the visit', () => {
+  const shifts = [{ blocks: [{ type: 'visit', name: 'Jane', contact: 'x@y.z', household: 'dog', viewed: [{ catId: 'a' }], text: 'keep' }, blk('a', 'cat note')] }];
+  const safe = withoutVisitorDetails(shifts);
+  assert.deepEqual([safe[0].blocks[0].name, safe[0].blocks[0].contact, safe[0].blocks[0].household], ['', '', '']);
+  assert.equal(safe[0].blocks[0].text, 'keep');
+  assert.equal(shifts[0].blocks[0].name, 'Jane', 'original is untouched');
+});
+
+test('[R41] old visitor details are cleared, recent ones and the report paragraph are kept', () => {
+  const mk = (date) => ({ date, blocks: [{ type: 'visit', name: 'Jane', contact: 'c', household: 'h', viewed: [{ catId: 'a' }], outcome: 'looking' }] });
+  const shifts = [mk('2026-01-01'), mk('2026-12-01')];
+  const changed = clearOldVisitorDetails(shifts, 30, '2026-12-20');
+  assert.deepEqual(changed, [shifts[0]]);
+  assert.equal(shifts[0].blocks[0].name, '');
+  assert.equal(shifts[1].blocks[0].name, 'Jane');
+  assert.equal(shifts[0].blocks[0].outcome, 'looking');
+  assert.deepEqual(clearOldVisitorDetails([mk('2020-01-01')], 0, '2026-12-20'), [], '0 means never');
+});

@@ -3,7 +3,30 @@
 export const normAcr = (a) => (a || '').toUpperCase().replace(/^ACR/, '').replace(/[^A-Z0-9]/g, '');
 /** A cat's note: the text read from the sheet, then the extra notes typed or dictated. */
 export const noteText = (b) => [b.sheetText, b.text].map((t) => (t || '').trim()).filter(Boolean).join(' ');
-export const hasText = (b) => noteText(b).length > 0;
+
+export const OUTCOMES = { looking: 'Just looking', return: 'May come back', application: 'Application started', adopted: 'Adopted' };
+
+const listJoin = (a) => (a.length <= 1 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`);
+
+/** The report paragraph for an adoption visit. Private details (name, contact, household) are never used. */
+export function visitText(b, cats) {
+  const nm = (id) => cats.get(id)?.name || 'a cat';
+  const viewed = (b.viewed || []).map((v) => `${nm(v.catId)}${(v.reaction || '').trim() ? ` (${v.reaction.trim()})` : ''}`);
+  const out = [viewed.length ? `A PA came in and looked at ${listJoin(viewed)}.` : 'A PA came in.'];
+  const cat = b.outcomeCatId ? nm(b.outcomeCatId) : '';
+  if (b.outcome === 'looking') out.push('They were just looking.');
+  if (b.outcome === 'return') out.push('They may come back.');
+  if (b.outcome === 'application') out.push(`They started an application${cat ? ` for ${cat}` : ''}.`);
+  if (b.outcome === 'adopted') out.push(cat ? `${cat} was adopted.` : 'They adopted a cat.');
+  if ((b.text || '').trim()) out.push(b.text.trim());
+  return out.join(' ');
+}
+
+/** What a block contributes to the report. */
+export const blockText = (b, cats) => (b.type === 'visit' ? visitText(b, cats) : noteText(b));
+
+export const hasText = (b) =>
+  b.type === 'visit' ? !!((b.viewed || []).length || b.outcome || (b.text || '').trim()) : noteText(b).length > 0;
 export const catBlocks = (s) => s.blocks.filter((b) => b.type === 'cat');
 export const safeName = (s) => s.replace(/[^\w\-]+/g, '_').replace(/^_+|_+$/g, '') || 'cat';
 
@@ -11,7 +34,7 @@ export const safeName = (s) => s.replace(/[^\w\-]+/g, '_').replace(/^_+|_+$/g, '
 export function buildPost(shift, cats) {
   return shift.blocks
     .filter(hasText)
-    .map((b) => (b.type === 'cat' ? `${cats.get(b.catId)?.name || 'Unknown cat'} - ${noteText(b)}` : noteText(b)))
+    .map((b) => (b.type === 'cat' ? `${cats.get(b.catId)?.name || 'Unknown cat'} - ${noteText(b)}` : blockText(b, cats)))
     .join('\n\n');
 }
 
@@ -61,3 +84,26 @@ export function planPhotoExport(shift, photos, cats) {
   }
   return out;
 }
+
+/** Clears visitors' private details on visits older than `days` (0 = never). Returns the shifts that changed. */
+export function clearOldVisitorDetails(shifts, days, today) {
+  if (!days) return [];
+  const cutoff = new Date(today).getTime() - days * 864e5;
+  const changed = [];
+  for (const s of shifts) {
+    if (new Date(s.date).getTime() > cutoff) continue;
+    let touched = false;
+    for (const b of s.blocks) {
+      if (b.type === 'visit' && (b.name || b.contact || b.household)) {
+        b.name = b.contact = b.household = '';
+        touched = true;
+      }
+    }
+    if (touched) changed.push(s);
+  }
+  return changed;
+}
+
+/** A copy of the shifts that is safe to put in a backup file: no visitor details. */
+export const withoutVisitorDetails = (shifts) =>
+  shifts.map((s) => ({ ...s, blocks: s.blocks.map((b) => (b.type === 'visit' ? { ...b, name: '', contact: '', household: '' } : b)) }));

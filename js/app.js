@@ -1,6 +1,6 @@
 import * as db from './db.js';
 import { h, uid, dateKey, fmtDate, fmtBytes, debounce, toast, copyText, autosize } from './util.js';
-import { normAcr, hasText, noteText, catBlocks, buildPost as buildPostText, previousNote as previousNoteIn, newShiftCatOrder, planPhotoExport } from './logic.js';
+import { normAcr, hasText, noteText, blockText, visitText, OUTCOMES, clearOldVisitorDetails, withoutVisitorDetails, catBlocks, buildPost as buildPostText, previousNote as previousNoteIn, newShiftCatOrder, planPhotoExport } from './logic.js';
 import { processImage, ocrCanvas } from './images.js';
 import { readText, parseSheet } from './ocr.js';
 import { transcribe, testKey, DEFAULT_MODEL } from './transcribe.js';
@@ -11,7 +11,7 @@ const DEFAULT_PHRASES = [
   'Friendly, came to the front', 'Shy, stayed in the back', 'Sneezing a bit', 'Eyes clear',
 ];
 
-const S = { cats: new Map(), shifts: [], settings: { phrases: DEFAULT_PHRASES, people: [], keepWeeks: 0, geminiOn: false, geminiKey: '', geminiModel: '' }, curId: null };
+const S = { cats: new Map(), shifts: [], settings: { phrases: DEFAULT_PHRASES, people: [], keepWeeks: 0, geminiOn: false, geminiKey: '', geminiModel: '', clearVisitorDays: 0 }, curId: null };
 const app = document.getElementById('app');
 let urls = [];
 const objURL = (b) => {
@@ -38,6 +38,7 @@ async function load() {
   S.settings = { ...S.settings, ...settings };
   S.curId = cur;
   await pruneOldPhotos();
+  for (const sh of clearOldVisitorDetails(S.shifts, Number(S.settings.clearVisitorDays) || 0, dateKey())) await saveShift(sh);
 }
 
 async function pruneOldPhotos() {
@@ -175,7 +176,7 @@ const top = (title, back, right) =>
     h('h1', {}, title), right);
 
 function tabbar(route) {
-  const tabs = [['#/', '🐾', 'Shift', ['home', 'cat', 'other']], ['#/scan', '📷', 'Scan', ['scan']],
+  const tabs = [['#/', '🐾', 'Shift', ['home', 'cat', 'other', 'visit']], ['#/scan', '📷', 'Scan', ['scan']],
     ['#/review', '📋', 'Post', ['review']], ['#/cats', '😺', 'Cats', ['cats', 'catinfo']], ['#/settings', '⚙️', 'Settings', ['settings']]];
   return h('nav.tabbar', {}, tabs.map(([href, ic, label, rs]) =>
     h('a', { href, class: rs.includes(route) ? 'on' : '' }, h('span', {}, ic), label)));
@@ -246,7 +247,8 @@ async function Home() {
     h('div.btns', {},
       h('button.primary', { onclick: () => nav('#/scan') }, '📷 Scan kennel sheet'),
       h('button', { onclick: addCatManually }, '+ Cat'),
-      h('button', { onclick: addOther }, '+ Note')),
+      h('button', { onclick: addOther }, '+ Note'),
+      h('button', { onclick: addVisit }, '+ Visit')),
   );
   if (!sh.blocks.length) page.append(h('p.mute', {}, 'No cats yet. Scan a kennel sheet to add the first one.'));
   for (const b of sh.blocks) {
@@ -260,6 +262,10 @@ async function Home() {
             count.get(b.catId) ? h('span.badge', {}, `📷 ${count.get(b.catId)}`) : null),
           hasText(b) ? h('span.badge.done', {}, '✓') : null),
         hasText(b) ? h('div.preview', {}, noteText(b)) : h('div.mute', {}, 'No note yet')));
+    } else if (b.type === 'visit') {
+      page.append(h('div.card.tap', { onclick: () => nav(`#/visit/${b.id}`) },
+        h('div.name', {}, 'Adoption visit', b.outcome === 'adopted' ? h('span.badge.done', {}, 'adopted') : null),
+        hasText(b) ? h('div.preview', {}, visitText(b, S.cats)) : h('div.mute', {}, 'Empty')));
     } else {
       page.append(h('div.card.tap', { onclick: () => nav(`#/other/${b.id}`) },
         h('div.name', {}, 'Other note'),
@@ -278,6 +284,132 @@ async function addCatManually() {
   const cat = await ensureCat({ name, acr });
   const b = await addToShift(sh, cat);
   nav(`#/cat/${b.id}`);
+}
+
+async function addVisit() {
+  const sh = curShift();
+  if (!sh) return;
+  const b = { id: uid(), type: 'visit', name: '', contact: '', household: '', viewed: [], outcome: '', outcomeCatId: '', text: '' };
+  sh.blocks.push(b);
+  await saveShift(sh);
+  nav(`#/visit/${b.id}`);
+}
+
+// Adopting a cat in a visit marks that cat gone; undoing the outcome brings it back.
+async function syncAdoption(sh, b) {
+  const want = b.outcome === 'adopted' && b.outcomeCatId ? b.outcomeCatId : null;
+  if (b.adoptedCatId && b.adoptedCatId !== want) {
+    const c = S.cats.get(b.adoptedCatId);
+    if (c) {
+      c.status = 'active';
+      delete c.adoptedOn;
+      await saveCat(c);
+      await addToShift(sh, c);
+    }
+    b.adoptedCatId = null;
+  }
+  if (want && b.adoptedCatId !== want) {
+    const c = S.cats.get(want);
+    if (c) {
+      c.status = 'gone';
+      c.adoptedOn = sh.date;
+      await saveCat(c);
+      const cb = sh.blocks.find((x) => x.type === 'cat' && x.catId === c.id);
+      if (cb && !hasText(cb)) sh.blocks = sh.blocks.filter((x) => x !== cb);
+      b.adoptedCatId = want;
+    }
+  }
+  await saveShift(sh);
+}
+
+async function VisitPage(blockId) {
+  const sh = curShift();
+  const b = sh?.blocks.find((x) => x.id === blockId && x.type === 'visit');
+  if (!b) return h('div.page', {}, top('Not found', '#/'));
+  b.viewed ||= [];
+  const page = h('div.page');
+  const preview = h('div.last');
+  const refresh = () => preview.replaceChildren(h('b', {}, 'In the report'), visitText(b, S.cats));
+  const saveNow = debounce(async () => { await saveShift(sh); pending.delete(saveNow); }, 300);
+  const changed = () => { pending.add(saveNow); saveNow(); refresh(); };
+  const textInput = (key, placeholder) => {
+    const i = h('input', { type: 'text', value: b[key] || '', placeholder });
+    i.oninput = () => { b[key] = i.value; changed(); };
+    return i;
+  };
+  const household = textEditor(b, sh, { placeholder: 'Other pets, kids, home… (private)', field: 'household', rows: 2 });
+  household.style.minHeight = '60px';
+  const notes = textEditor(b, sh, { placeholder: 'Anything else for the report, for example “wants a quiet lap cat” or “follow up next week”', field: 'text', rows: 3 });
+  notes.addEventListener('input', refresh);
+
+  // cats they looked at
+  const viewedBox = h('div');
+  const chipBox = h('div.chips');
+  const search = h('input', { type: 'text', placeholder: 'Search cats to add' });
+  const outcomeBox = h('div');
+  const catName = (id) => S.cats.get(id)?.name || 'Unknown cat';
+  const drawViewed = () => viewedBox.replaceChildren(...b.viewed.map((v) => {
+    const r = h('input', { type: 'text', value: v.reaction || '', placeholder: 'Reaction (e.g. loved her, cat was shy)' });
+    r.oninput = () => { v.reaction = r.value; changed(); };
+    return h('div.card', {}, h('div.row', {}, h('div.grow.name', {}, catName(v.catId)),
+      h('button.small', { onclick: async () => {
+        b.viewed = b.viewed.filter((x) => x !== v);
+        if (b.outcomeCatId === v.catId) { b.outcomeCatId = ''; await syncAdoption(sh, b); }
+        drawAll(); changed();
+      } }, 'Remove')), r);
+  }));
+  const drawChips = () => {
+    const q = search.value.trim().toLowerCase();
+    const list = [...S.cats.values()].filter((c) => c.status !== 'gone' && !b.viewed.some((v) => v.catId === c.id) && (!q || c.name.toLowerCase().includes(q)))
+      .sort((a, c) => a.name.localeCompare(c.name));
+    chipBox.replaceChildren(...list.map((c) => h('button.chip', { onclick: () => { b.viewed.push({ catId: c.id, reaction: '' }); drawAll(); changed(); } }, `+ ${c.name}`)));
+    if (!list.length) chipBox.append(h('span.mute', {}, 'No more cats to add'));
+  };
+  search.oninput = drawChips;
+  const drawOutcome = () => {
+    const needCat = b.outcome === 'adopted' || b.outcome === 'application';
+    const pool = b.viewed.length ? b.viewed.map((v) => S.cats.get(v.catId)).filter(Boolean) : [...S.cats.values()].filter((c) => c.status !== 'gone');
+    const sel = h('select', { onchange: async () => { b.outcomeCatId = sel.value; await syncAdoption(sh, b); drawOutcome(); changed(); } },
+      h('option', { value: '' }, b.outcome === 'adopted' ? '— which cat was adopted? —' : '— which cat? (optional) —'),
+      pool.map((c) => h('option', { value: c.id, selected: c.id === b.outcomeCatId }, c.name)));
+    outcomeBox.replaceChildren(
+      h('div.chips', {}, Object.entries(OUTCOMES).map(([k, label]) => h('button.chip', {
+        'data-outcome': k, style: b.outcome === k ? 'background:var(--accent);color:var(--accent-ink)' : '',
+        onclick: async () => {
+          b.outcome = b.outcome === k ? '' : k;
+          if (!['adopted', 'application'].includes(b.outcome)) b.outcomeCatId = '';
+          else if (!b.outcomeCatId && b.viewed.length === 1) b.outcomeCatId = b.viewed[0].catId;
+          await syncAdoption(sh, b);
+          drawOutcome(); changed();
+        },
+      }, label))),
+      needCat ? sel : null);
+  };
+  const drawAll = () => { drawViewed(); drawChips(); drawOutcome(); };
+  drawAll();
+  refresh();
+
+  page.append(
+    top('Adoption visit', '#/'),
+    preview,
+    h('h2', {}, 'Cats they looked at'), viewedBox, search, chipBox,
+    h('h2', {}, 'Outcome'), outcomeBox,
+    h('label', {}, 'Notes for the report'), notes,
+    h('h2', {}, '🔒 Private (never in the report or backups)'),
+    h('label', {}, 'Visitor name'), textInput('name', 'Name'),
+    h('label', {}, 'Phone or email'), textInput('contact', 'Contact'),
+    h('label', {}, 'Household'), household,
+    h('div.btns', {}, h('button.danger', {
+      onclick: async () => {
+        if (!confirm('Delete this visit?' + (b.adoptedCatId ? ' The adopted cat will be marked as back at the shelter.' : ''))) return;
+        b.outcome = '';
+        await syncAdoption(sh, b);
+        sh.blocks = sh.blocks.filter((x) => x !== b);
+        await saveShift(sh);
+        nav('#/');
+      },
+    }, 'Delete visit')));
+  return page;
 }
 
 async function addOther() {
@@ -497,7 +629,7 @@ async function ReviewPage() {
   const flagged = catBlocks(sh).filter((b) => b.flag).map(nameOf);
 
   page.append(h('div.card', {},
-    h('div', {}, `✓ ${catBlocks(sh).filter(hasText).length} cat notes · ${included.filter((b) => b.type !== 'cat').length} other notes`),
+    h('div', {}, `✓ ${catBlocks(sh).filter(hasText).length} cat notes · ${included.filter((b) => b.type === 'general').length} other notes · ${included.filter((b) => b.type === 'visit').length} visits`),
     h('div', {}, `${photos.length ? '✓' : '·'} ${photos.length} ${photos.length === 1 ? 'photo' : 'photos'} (${withFull.length} ready to send)`),
     flagged.length ? h('div', { style: 'color:var(--warn)' }, `⚑ Flagged: ${flagged.join(', ')}`) : null,
     notesWaiting.length ? h('div', { style: 'color:var(--warn)' }, `✍️ ${notesWaiting.length} handwritten ${notesWaiting.length === 1 ? 'note is' : 'notes are'} not transcribed yet, so they are missing from the report.`) : null,
@@ -513,7 +645,7 @@ async function ReviewPage() {
       render({ keepScroll: true });
     };
     page.append(h('div.card.row', {},
-      h('div.grow', {}, h('span.name', {}, b.type === 'cat' ? nameOf(b) : 'Other note'), h('div.preview', {}, noteText(b))),
+      h('div.grow', {}, h('span.name', {}, b.type === 'cat' ? nameOf(b) : b.type === 'visit' ? 'Adoption visit' : 'Other note'), h('div.preview', {}, blockText(b, S.cats))),
       h('button.small', { disabled: i === 0, onclick: () => move(-1) }, '▲'),
       h('button.small', { disabled: i === included.length - 1, onclick: () => move(1) }, '▼')));
   });
@@ -580,13 +712,13 @@ async function CatInfoPage(catId) {
   if (!cat) return h('div.page', {}, top('Not found', '#/cats'));
   const page = h('div.page', {}, top(cat.name, '#/cats'));
   const sh = curShift();
-  page.append(h('div.mute', {}, `${cat.acr ? 'ACR ' + cat.acr + ' · ' : ''}${cat.status === 'gone' ? 'Gone (adopted or transferred)' : 'Active'}`));
+  page.append(h('div.mute', {}, `${cat.acr ? 'ACR ' + cat.acr + ' · ' : ''}${cat.status === 'gone' ? (cat.adoptedOn ? 'Adopted ' + fmtDate(cat.adoptedOn, { month: 'short', day: 'numeric', year: 'numeric' }) : 'Gone (adopted or transferred)') : 'Active'}`));
   const btns = h('div.btns');
   if (sh && cat.status !== 'gone' && !sh.blocks.some((b) => b.catId === cat.id)) {
     btns.append(h('button.primary', { onclick: async () => { const b = await addToShift(sh, cat); nav(`#/cat/${b.id}`); } }, 'Add to this shift'));
   }
   btns.append(h('button', {
-    onclick: async () => { cat.status = cat.status === 'gone' ? 'active' : 'gone'; await saveCat(cat); render({ keepScroll: true }); },
+    onclick: async () => { cat.status = cat.status === 'gone' ? 'active' : 'gone'; if (cat.status === 'active') delete cat.adoptedOn; await saveCat(cat); render({ keepScroll: true }); },
   }, cat.status === 'gone' ? 'Mark active' : 'Mark gone'));
   page.append(btns);
 
@@ -626,6 +758,7 @@ async function SettingsPage() {
   const people = h('textarea', { rows: 3, placeholder: 'Mary\nSanny\nElsa' });
   people.value = S.settings.people.join('\n');
   const weeks = h('input', { type: 'number', min: '0', value: String(S.settings.keepWeeks || 0) });
+  const clearDays = h('input', { type: 'number', min: '0', value: String(S.settings.clearVisitorDays || 0) });
   const gOn = h('input', { type: 'checkbox', checked: !!S.settings.geminiOn, style: 'width:auto' });
   const gKey = h('input', { type: 'password', value: S.settings.geminiKey || '', placeholder: 'Paste your Gemini API key', autocomplete: 'off' });
   const gModel = h('input', { type: 'text', value: S.settings.geminiModel || '', placeholder: DEFAULT_MODEL });
@@ -633,6 +766,7 @@ async function SettingsPage() {
     S.settings.phrases = phrases.value.split('\n').map((x) => x.trim()).filter(Boolean);
     S.settings.people = people.value.split('\n').map((x) => x.trim()).filter(Boolean);
     S.settings.keepWeeks = Number(weeks.value) || 0;
+    S.settings.clearVisitorDays = Number(clearDays.value) || 0;
     S.settings.geminiOn = gOn.checked;
     S.settings.geminiKey = gKey.value.trim();
     S.settings.geminiModel = gModel.value.trim();
@@ -640,11 +774,13 @@ async function SettingsPage() {
     toast('Saved');
     transcribeQueue();
   };
-  [phrases, people, weeks, gOn, gKey, gModel].forEach((el) => (el.onchange = saveSettings));
+  [phrases, people, weeks, clearDays, gOn, gKey, gModel].forEach((el) => (el.onchange = saveSettings));
 
   page.append(
     h('h2', {}, 'Quick phrases'), h('div.mute', {}, 'One per line. They appear as tap-to-insert chips on each cat.'), phrases,
     h('h2', {}, 'People shortcuts'), h('div.mute', {}, 'Names of staff and volunteers you mention often.'), people,
+    h('h2', {}, 'Visitor privacy'),
+    h('label', {}, 'Clear visitors’ names and contact details after this many days (0 = never)'), clearDays,
     h('h2', {}, 'Handwriting (optional)'),
     h('p.mute', {}, 'Photograph the notes you wrote on the kennel sheet and have Google’s Gemini turn the newest entry into text. Only those notes photos are sent to Google, using your own key from Google AI Studio. The key stays on this phone. Leave this off to keep everything on the phone.'),
     h('label.row', { style: 'color:var(--ink)' }, gOn, 'Read handwritten notes with Gemini'),
@@ -669,7 +805,7 @@ async function SettingsPage() {
       h('button', {
         onclick: async () => {
           const { geminiKey: _omit, ...safeSettings } = S.settings; // the key never goes into a backup
-          const data = { version: 1, exportedAt: new Date().toISOString(), settings: safeSettings, cats: [...S.cats.values()], shifts: S.shifts,
+          const data = { version: 1, exportedAt: new Date().toISOString(), settings: safeSettings, cats: [...S.cats.values()], shifts: withoutVisitorDetails(S.shifts),
             photos: await Promise.all(photos.map(async (p) => ({ ...p, blob: null, thumb: p.thumb ? await blobToDataURL(p.thumb) : null }))) };
           const file = new File([JSON.stringify(data)], `catnotes-backup-${dateKey()}.json`, { type: 'application/json' });
           try {
@@ -702,7 +838,7 @@ async function SettingsPage() {
 }
 
 // ---------- router ----------
-const routes = { home: Home, cat: CatPage, other: OtherPage, scan: ScanPage, review: ReviewPage, cats: CatsPage, catinfo: CatInfoPage, settings: SettingsPage };
+const routes = { visit: VisitPage, home: Home, cat: CatPage, other: OtherPage, scan: ScanPage, review: ReviewPage, cats: CatsPage, catinfo: CatInfoPage, settings: SettingsPage };
 let lastHash = null;
 
 async function render({ keepScroll } = {}) {

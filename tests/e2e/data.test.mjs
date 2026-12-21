@@ -39,7 +39,7 @@ test('[R26] a backup can be exported, the data wiped, and then restored', async 
   assert.equal(photos.length, 1);
   assert.ok(photos[0].thumb.w > 0);
   await app.nav('#/settings');
-  assert.equal(await app.page.inputValue('input[type=number]'), '3');
+  assert.equal(await app.page.inputValue('label:has-text("Auto-delete") + input'), '3');
   await app.done();
 });
 
