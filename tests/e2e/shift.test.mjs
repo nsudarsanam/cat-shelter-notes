@@ -14,8 +14,7 @@ test('[R17] a new shift carries over active cats in the previous order and leave
     cats: [A, B, C, D],
     shifts: [{ id: 's1', date: day(1), blocks: [{ catId: 'b', text: 'x' }, { catId: 'c' }, { catId: 'a' }] }],
   });
-  await app.page.click('text=Start today');
-  await app.page.waitForSelector('text=Scan kennel sheet');
+  await app.clickStart();
   assert.deepEqual(await app.rosterNames(), ['Dax', 'Pixel', 'Binx']); // previous order, then new active cats
   const today = (await app.dump('shifts')).find((s) => s.id !== 's1');
   assert.ok(today.blocks.every((b) => b.text === ''), 'notes are not copied forward');
@@ -26,8 +25,7 @@ test('[R17] the very first shift starts empty and onboarding explains what to do
   const app = await env.open();
   await app.goto();
   assert.match(await app.page.textContent('.page'), /Start today/);
-  await app.page.click('text=Start today');
-  await app.page.waitForSelector('text=Scan kennel sheet');
+  await app.clickStart();
   assert.deepEqual(await app.rosterNames(), []);
   await app.done();
 });
@@ -35,8 +33,7 @@ test('[R17] the very first shift starts empty and onboarding explains what to do
 test('[R18] marking a cat gone removes it from the roster and later shifts', async () => {
   const app = await env.open();
   await app.seed({ cats: [A, B], shifts: [{ id: 's1', date: day(1), blocks: [{ catId: 'a' }, { catId: 'b' }] }] });
-  await app.page.click('text=Start today');
-  await app.page.waitForSelector('text=Scan kennel sheet');
+  await app.clickStart();
   await app.openCat('Pixel');
   await app.page.click('text=Mark gone');
   assert.deepEqual(await app.rosterNames(), ['Dax']);
@@ -57,8 +54,7 @@ test('[R18] "Not here today" removes the cat from this shift only', async () => 
 test('[R19] starting today twice does not create a second shift, and older shifts can be reopened', async () => {
   const app = await env.open();
   await app.seed({ cats: [A], shifts: [{ id: 's1', date: day(1), blocks: [{ catId: 'a', text: 'old week note' }] }] });
-  await app.page.click('text=Start today');
-  await app.page.waitForSelector('text=Scan kennel sheet');
+  await app.clickStart();
   await app.reload();
   assert.equal(await app.page.locator('text=Start today').count(), 0, 'no start button once today exists');
   assert.equal((await app.dump('shifts')).length, 2);

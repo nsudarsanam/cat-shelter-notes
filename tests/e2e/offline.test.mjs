@@ -14,8 +14,7 @@ test('[R27] once loaded, the whole app works offline, including reading a kennel
 
   await app.ctx.setOffline(true);
   await app.reload(); // loads from the offline cache
-  await app.page.click('text=Start today');
-  await app.page.waitForSelector('text=Scan kennel sheet');
+  await app.clickStart();
   await app.scanSheet(['Name: Pixel', 'ACR 1234567890123']);
   assert.equal(await app.page.inputValue('input[placeholder="ACR number"]'), '1234567890123');
   await app.page.click('text=Use this cat');

@@ -114,7 +114,7 @@ test('[R13] scanning a cat that was marked gone brings it back', async () => {
 test('[R14] a new cat needs a name before it is added', async () => {
   const app = await env.open();
   await app.seed({ shifts: [empty()] });
-  await app.scanTyped({ acr: '555666777888' });
+  await app.scanTyped({ acr: '555666777888', expectCat: false });
   assert.match(app.dialogs.at(-1), /name/i);
   assert.equal((await app.dump('cats')).length, 0);
   assert.match(app.page.url(), /#\/scan/);

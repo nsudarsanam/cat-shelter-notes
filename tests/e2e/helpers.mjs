@@ -66,14 +66,18 @@ export class App {
   }
   async nav(hash) {
     await this.page.evaluate((h) => (location.hash = h), hash);
-    await this.page.waitForTimeout(150);
+    await this.page.waitForFunction(() => document.body.dataset.rendered === location.hash && document.querySelector('.page'));
+  }
+  async clickStart() {
+    await this.page.click('text=Start today');
+    await this.page.waitForSelector('text=Start today', { state: 'detached' }); // new shift is created and shown
+    await this.page.waitForSelector('text=Scan kennel sheet');
   }
   settle = () => this.page.waitForTimeout(450); // lets debounced saves land
 
   async startShift() {
     await this.goto();
-    await this.page.click('text=Start today');
-    await this.page.waitForSelector('text=Scan kennel sheet');
+    await this.clickStart();
   }
 
   // IndexedDB access (reads blobs as sizes/dimensions so results are JSON-friendly)
@@ -134,12 +138,13 @@ export class App {
   }
 
   // Scan screen helpers
-  async scanTyped({ name = '', acr = '' }) {
+  async scanTyped({ name = '', acr = '', expectCat = true }) {
     await this.nav('#/scan');
     await this.page.click('text=Type it instead');
     if (acr) await this.page.fill('input[placeholder="ACR number"]', acr);
     if (name) await this.page.fill('input[placeholder="Cat’s name"]', name);
     await this.page.click('text=Use this cat');
+    if (expectCat) await this.page.waitForSelector('textarea'); // the cat's page has opened
   }
   async scanSheet(lines) {
     await this.nav('#/scan');

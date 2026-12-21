@@ -637,6 +637,7 @@ async function render({ keepScroll } = {}) {
   const same = lastHash === location.hash;
   lastHash = location.hash;
   window.scrollTo(0, keepScroll || same ? y : 0);
+  document.body.dataset.rendered = location.hash; // lets tests wait until a screen is fully drawn
 }
 
 window.addEventListener('hashchange', () => render());
