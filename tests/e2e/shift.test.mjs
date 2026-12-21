@@ -87,6 +87,7 @@ test('[R20] History shows earlier notes; cats can be searched by name or ACR; a 
   assert.deepEqual(await app.page.locator('.card .name').allTextContents(), ['Pixel']);
   await app.page.fill('input[type=text]', '');
   await app.page.click('.card.tap:has-text("Pixel")');
+  await app.page.waitForSelector('.last'); // History page has loaded
   const history = await app.page.textContent('.page');
   assert.match(history, /week one/);
   assert.match(history, /week two/);
