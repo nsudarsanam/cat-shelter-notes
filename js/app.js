@@ -1,0 +1,651 @@
+import * as db from './db.js';
+import { h, uid, dateKey, fmtDate, fmtBytes, debounce, toast, copyText, autosize } from './util.js';
+import { normAcr, hasText, catBlocks, buildPost as buildPostText, previousNote as previousNoteIn, newShiftCatOrder, planPhotoExport } from './logic.js';
+import { processImage, ocrCanvas } from './images.js';
+import { readText, parseSheet } from './ocr.js';
+
+const DEFAULT_PHRASES = [
+  'Played with the wand toy', 'Played with the noodle', 'Gave dry treats', 'Gave wet food',
+  'Brushed his/her fur', 'Sat with them for a bit', 'Cleaned the kennel', 'Eating well',
+  'Friendly, came to the front', 'Shy, stayed in the back', 'Sneezing a bit', 'Eyes clear',
+];
+
+const S = { cats: new Map(), shifts: [], settings: { phrases: DEFAULT_PHRASES, people: [], keepWeeks: 0 }, curId: null };
+const app = document.getElementById('app');
+let urls = [];
+const objURL = (b) => {
+  const u = URL.createObjectURL(b);
+  urls.push(u);
+  return u;
+};
+const pending = new Set(); // debounced savers to flush when the app is backgrounded
+
+// ---------- data helpers ----------
+const sortShifts = () => S.shifts.sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+const curShift = () => S.shifts.find((s) => s.id === S.curId) || S.shifts[0] || null;
+const saveShift = (s) => db.put('shifts', s);
+const saveCat = (c) => db.put('cats', c);
+const nameOf = (b) => S.cats.get(b.catId)?.name || 'Unknown cat';
+
+async function load() {
+  const [cats, shifts, settings, cur] = await Promise.all([
+    db.all('cats'), db.all('shifts'), db.getMeta('settings', {}), db.getMeta('cur', null),
+  ]);
+  S.cats = new Map(cats.map((c) => [c.id, c]));
+  S.shifts = shifts;
+  sortShifts();
+  S.settings = { ...S.settings, ...settings };
+  S.curId = cur;
+  await pruneOldPhotos();
+}
+
+async function pruneOldPhotos() {
+  const weeks = Number(S.settings.keepWeeks) || 0;
+  if (!weeks) return;
+  const cutoff = Date.now() - weeks * 7 * 864e5;
+  for (const p of await db.all('photos')) {
+    if (p.blob && p.createdAt < cutoff) await db.put('photos', { ...p, blob: null });
+  }
+}
+
+async function startShift(date = dateKey()) {
+  let s = S.shifts.find((x) => x.date === date);
+  if (!s) {
+    const ids = newShiftCatOrder(S.shifts[0], S.cats);
+    s = {
+      id: uid(), date, createdAt: Date.now(),
+      blocks: ids.map((catId) => ({ id: uid(), type: 'cat', catId, text: '', short: '', flag: false })),
+    };
+    S.shifts.push(s);
+    sortShifts();
+    await saveShift(s);
+  }
+  S.curId = s.id;
+  await db.setMeta('cur', s.id);
+  return s;
+}
+
+const previousNote = (shift, catId) => previousNoteIn(S.shifts, shift, catId);
+
+function findCat(acr, name) {
+  const a = normAcr(acr);
+  if (a) for (const c of S.cats.values()) if (normAcr(c.acr) === a) return { cat: c, how: 'acr' };
+  const n = (name || '').trim().toLowerCase();
+  if (n) for (const c of S.cats.values()) if (c.name.toLowerCase() === n) return { cat: c, how: 'name' };
+  return null;
+}
+
+async function addToShift(shift, cat) {
+  let b = shift.blocks.find((x) => x.type === 'cat' && x.catId === cat.id);
+  if (!b) {
+    b = { id: uid(), type: 'cat', catId: cat.id, text: '', short: '', flag: false };
+    shift.blocks.push(b);
+    await saveShift(shift);
+  }
+  return b;
+}
+
+async function ensureCat({ name, acr }) {
+  const m = findCat(acr, name);
+  let cat;
+  if (m) {
+    cat = m.cat;
+    if (m.how === 'name' && normAcr(acr) && normAcr(cat.acr) !== normAcr(acr)) {
+      if (cat.acr && !confirm(`There is already a cat named ${cat.name} with ACR ${cat.acr}. Is this the same cat?\n\nOK = same cat (update the ACR)\nCancel = a different cat`)) {
+        cat = null;
+      } else if (cat) cat.acr = normAcr(acr);
+    }
+    if (cat && cat.status === 'gone') {
+      cat.status = 'active';
+      toast(`${cat.name} is back`);
+    }
+  }
+  if (!cat) cat = { id: uid(), name: name.trim(), acr: normAcr(acr), status: 'active', createdAt: Date.now() };
+  S.cats.set(cat.id, cat);
+  await saveCat(cat);
+  return cat;
+}
+
+async function addPhotos(files, { catId, shiftId, kind }) {
+  for (const f of files) {
+    const { full, thumb } = await processImage(f, kind === 'sheet' ? 1200 : 1600);
+    await db.put('photos', { id: uid(), catId, shiftId, kind, blob: full, thumb, createdAt: Date.now(), exported: false });
+  }
+}
+
+function pickFiles({ capture, multiple }, cb) {
+  const inp = h('input', { type: 'file', accept: 'image/*', style: 'display:none' });
+  if (capture) inp.setAttribute('capture', 'environment');
+  if (multiple) inp.multiple = true;
+  inp.onchange = () => {
+    const files = [...inp.files];
+    inp.remove();
+    if (files.length) cb(files);
+  };
+  document.body.append(inp);
+  inp.click();
+}
+
+// ---------- layout ----------
+const nav = (hash) => (location.hash = hash);
+const top = (title, back, right) =>
+  h('div.top', {},
+    back ? h('button.back', { onclick: () => (typeof back === 'string' ? nav(back) : history.back()) }, '‹ Back') : null,
+    h('h1', {}, title), right);
+
+function tabbar(route) {
+  const tabs = [['#/', '🐾', 'Shift', ['home', 'cat', 'other']], ['#/scan', '📷', 'Scan', ['scan']],
+    ['#/review', '📋', 'Post', ['review']], ['#/cats', '😺', 'Cats', ['cats', 'catinfo']], ['#/settings', '⚙️', 'Settings', ['settings']]];
+  return h('nav.tabbar', {}, tabs.map(([href, ic, label, rs]) =>
+    h('a', { href, class: rs.includes(route) ? 'on' : '' }, h('span', {}, ic), label)));
+}
+
+function overlay(...kids) {
+  const o = h('div.overlay', {}, ...kids);
+  document.body.append(o);
+  return o;
+}
+
+async function viewPhoto(p, onChange) {
+  const o = overlay();
+  const close = () => o.remove();
+  const src = objURL(p.blob || p.thumb);
+  o.append(
+    h('img', { src }),
+    p.blob ? null : h('div.mute', {}, 'Full-size copy was cleared; showing thumbnail'),
+    h('div.row', {},
+      h('button', { onclick: close }, 'Close'),
+      h('button.danger', {
+        onclick: async () => {
+          if (!confirm('Delete this photo?')) return;
+          await db.del('photos', p.id);
+          close();
+          onChange?.();
+        },
+      }, 'Delete')),
+  );
+}
+
+function sheetView(text) {
+  const o = overlay(h('button.x', { onclick: () => o.remove() }, 'Close'), text || '(no note yet)');
+  o.classList.add('sheetview');
+}
+
+// ---------- pages ----------
+async function Home() {
+  const sh = curShift();
+  const page = h('div.page');
+  if (!sh) {
+    page.append(
+      h('h1', {}, '🐾 Cat Notes'),
+      h('p', {}, 'One place to write your Saturday notes, photos and visitors, then paste the whole report into the portal.'),
+      h('button.primary.full', { onclick: async () => { await startShift(); render(); } }, 'Start today’s shift'),
+    );
+    return page;
+  }
+  page.append(top(fmtDate(sh.date)));
+  if (S.shifts.length > 1) {
+    const sel = h('select', { onchange: async () => { S.curId = sel.value; await db.setMeta('cur', S.curId); render(); } },
+      S.shifts.map((s) => h('option', { value: s.id, selected: s.id === sh.id }, fmtDate(s.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }))));
+    page.append(sel);
+  }
+  if (sh.date !== dateKey()) {
+    page.append(h('div.banner', {},
+      h('div', {}, `This shift is from ${fmtDate(sh.date)}.`),
+      h('button.primary.small', { style: 'margin-top:8px', onclick: async () => { await startShift(); render(); } }, 'Start today’s shift')));
+  }
+  const cats = catBlocks(sh);
+  const done = cats.filter(hasText).length;
+  const photos = await db.byIndex('photos', 'shiftId', sh.id);
+  const count = new Map();
+  for (const p of photos) if (p.kind === 'cat') count.set(p.catId, (count.get(p.catId) || 0) + 1);
+  page.append(
+    h('div.mute', {}, `${done} of ${cats.length} cats have notes`),
+    h('div.bar', {}, h('i', { style: `width:${cats.length ? (done / cats.length) * 100 : 0}%` })),
+    h('div.btns', {},
+      h('button.primary', { onclick: () => nav('#/scan') }, '📷 Scan kennel sheet'),
+      h('button', { onclick: addCatManually }, '+ Cat'),
+      h('button', { onclick: addOther }, '+ Note')),
+  );
+  if (!sh.blocks.length) page.append(h('p.mute', {}, 'No cats yet. Scan a kennel sheet to add the first one.'));
+  for (const b of sh.blocks) {
+    if (b.type === 'cat') {
+      const c = S.cats.get(b.catId);
+      page.append(h('div.card.tap', { onclick: () => nav(`#/cat/${b.id}`) },
+        h('div.row', {},
+          h('div.grow', {}, h('span.name', {}, nameOf(b)),
+            c?.acr ? h('span.mute', {}, ` · ACR ${c.acr}`) : null,
+            b.flag ? h('span.badge.flag', {}, 'flag') : null,
+            count.get(b.catId) ? h('span.badge', {}, `📷 ${count.get(b.catId)}`) : null),
+          hasText(b) ? h('span.badge.done', {}, '✓') : null),
+        hasText(b) ? h('div.preview', {}, b.text) : h('div.mute', {}, 'No note yet')));
+    } else {
+      page.append(h('div.card.tap', { onclick: () => nav(`#/other/${b.id}`) },
+        h('div.name', {}, 'Other note'),
+        b.text ? h('div.preview', {}, b.text) : h('div.mute', {}, 'Empty')));
+    }
+  }
+  return page;
+}
+
+async function addCatManually() {
+  const sh = curShift();
+  if (!sh) return;
+  const name = (prompt('Cat’s name?') || '').trim();
+  if (!name) return;
+  const acr = prompt('ACR number (optional)') || '';
+  const cat = await ensureCat({ name, acr });
+  const b = await addToShift(sh, cat);
+  nav(`#/cat/${b.id}`);
+}
+
+async function addOther() {
+  const sh = curShift();
+  if (!sh) return;
+  const b = { id: uid(), type: 'general', text: '' };
+  sh.blocks.push(b);
+  await saveShift(sh);
+  nav(`#/other/${b.id}`);
+}
+
+function textEditor(block, shift, { placeholder, field = 'text', rows } = {}) {
+  const ta = h('textarea', { placeholder, rows });
+  ta.value = block[field] || '';
+  const save = debounce(async () => { await saveShift(shift); pending.delete(save); }, 300);
+  ta.addEventListener('input', () => {
+    block[field] = ta.value;
+    autosize(ta);
+    pending.add(save);
+    save();
+  });
+  ta._save = save;
+  setTimeout(() => autosize(ta), 0);
+  return ta;
+}
+
+function insertInto(ta, str) {
+  const sep = ta.value && !/\s$/.test(ta.value) ? ' ' : '';
+  ta.value += sep + str;
+  ta.dispatchEvent(new Event('input'));
+  ta.focus();
+}
+
+async function CatPage(blockId) {
+  const sh = curShift();
+  const b = sh?.blocks.find((x) => x.id === blockId);
+  if (!b) return h('div.page', {}, top('Not found', '#/'));
+  const cat = S.cats.get(b.catId);
+  const page = h('div.page');
+  const note = textEditor(b, sh, { placeholder: 'What did you do? How was the cat? Any physical issues?' });
+  const short = textEditor(b, sh, { placeholder: '1 to 2 lines for the kennel paper (optional)', field: 'short', rows: 2 });
+  short.style.minHeight = '60px';
+  const prev = previousNote(sh, cat.id);
+  const photoRow = h('div.photos');
+  const loadPhotos = async () => {
+    const ps = (await db.byIndex('photos', 'shiftId', sh.id)).filter((p) => p.catId === cat.id && p.kind === 'cat');
+    photoRow.replaceChildren(...ps.map((p) => h('img', { src: objURL(p.thumb), onclick: () => viewPhoto(p, loadPhotos) })));
+    if (!ps.length) photoRow.append(h('span.mute', {}, 'No photos yet'));
+  };
+  await loadPhotos();
+  const addP = (capture) => pickFiles({ capture, multiple: !capture }, async (files) => {
+    toast('Saving photo…');
+    await addPhotos(files, { catId: cat.id, shiftId: sh.id, kind: 'cat' });
+    loadPhotos();
+  });
+  const nameIn = h('input', { type: 'text', value: cat.name });
+  const acrIn = h('input', { type: 'text', value: cat.acr, placeholder: 'ACR number' });
+  nameIn.onchange = async () => { if (nameIn.value.trim()) { cat.name = nameIn.value.trim(); await saveCat(cat); } };
+  acrIn.onchange = async () => { cat.acr = normAcr(acrIn.value); await saveCat(cat); };
+
+  page.append(
+    top(cat.name, '#/', h('button.small', { onclick: () => { note._save.flush(); short._save.flush(); sheetView(b.short || b.text); } }, 'Sheet view')),
+    prev ? h('div.last', {}, h('b', {}, `Last time · ${fmtDate(prev.date, { month: 'short', day: 'numeric' })}`), prev.text) : null,
+    note,
+    h('div.chips', {}, S.settings.people.map((p) => h('button.chip', { onclick: () => insertInto(note, p) }, p))),
+    h('div.chips', {}, S.settings.phrases.map((p) => h('button.chip', { onclick: () => insertInto(note, p.replace(/\.?$/, '.')) }, p))),
+    h('h2', {}, 'Photos'), photoRow,
+    h('div.btns', {}, h('button.primary', { onclick: () => addP(true) }, '📷 Take photo'), h('button', { onclick: () => addP(false) }, 'From library')),
+    h('div.btns', {}, h('button', {
+      class: b.flag ? 'danger' : '',
+      onclick: async () => { b.flag = !b.flag; await saveShift(sh); render({ keepScroll: true }); },
+    }, b.flag ? '⚑ Flagged for staff (tap to clear)' : '⚐ Flag for staff')),
+    h('label', {}, 'For the kennel paper'), short,
+    h('label', {}, 'Name'), nameIn, h('label', {}, 'ACR number'), acrIn,
+    h('div.btns', {},
+      h('button', { onclick: () => nav(`#/catinfo/${cat.id}`) }, 'History'),
+      h('button.danger', {
+        onclick: async () => {
+          if (!confirm(`Mark ${cat.name} as gone (adopted or transferred)? They won’t be added to future shifts.`)) return;
+          cat.status = 'gone';
+          await saveCat(cat);
+          if (!hasText(b)) { sh.blocks = sh.blocks.filter((x) => x !== b); await saveShift(sh); }
+          nav('#/');
+        },
+      }, 'Mark gone'),
+      h('button', {
+        onclick: async () => {
+          if (hasText(b) && !confirm('This removes the cat and its note from this shift. Continue?')) return;
+          sh.blocks = sh.blocks.filter((x) => x !== b);
+          await saveShift(sh);
+          nav('#/');
+        },
+      }, 'Not here today')),
+  );
+  return page;
+}
+
+async function OtherPage(blockId) {
+  const sh = curShift();
+  const b = sh?.blocks.find((x) => x.id === blockId);
+  if (!b) return h('div.page', {}, top('Not found', '#/'));
+  const ta = textEditor(b, sh, { placeholder: 'Anything not about one cat: visitors, who you worked with, hand-offs for the next crew…' });
+  return h('div.page', {},
+    top('Other note', '#/'), ta,
+    h('div.chips', {}, S.settings.people.map((p) => h('button.chip', { onclick: () => insertInto(ta, p) }, p))),
+    h('div.btns', {}, h('button.danger', {
+      onclick: async () => {
+        if (b.text && !confirm('Delete this note?')) return;
+        sh.blocks = sh.blocks.filter((x) => x !== b);
+        await saveShift(sh);
+        nav('#/');
+      },
+    }, 'Delete note')));
+}
+
+async function ScanPage() {
+  const sh = curShift();
+  const page = h('div.page', {}, top('Scan kennel sheet'));
+  if (!sh) return h('div.page', {}, top('Scan kennel sheet'), h('p', {}, 'Start today’s shift first.'), h('button.primary', { onclick: () => nav('#/') }, 'Go to shift'));
+  const body = h('div');
+  page.append(body);
+  let sheetFile = null;
+
+  const form = (parsed) => {
+    const acr = h('input', { type: 'text', value: parsed.acr, placeholder: 'ACR number' });
+    const name = h('input', { type: 'text', value: parsed.name, placeholder: 'Cat’s name' });
+    const status = h('div.mute');
+    const refresh = () => {
+      const m = findCat(acr.value, name.value);
+      status.textContent = m ? `Known cat: ${m.cat.name}${m.cat.status === 'gone' ? ' (marked gone, will be reactivated)' : ''}` : 'New cat';
+    };
+    acr.oninput = name.oninput = refresh;
+    refresh();
+    const m0 = findCat(parsed.acr, parsed.name);
+    if (m0 && !name.value) name.value = m0.cat.name;
+    refresh();
+    body.append(
+      parsed.candidates?.length > 1 ? h('div.chips', {}, h('span.mute', {}, 'Other numbers found:'), parsed.candidates.slice(1).map((c) => h('button.chip', { onclick: () => { acr.value = c; refresh(); } }, c))) : null,
+      h('label', {}, 'ACR number (check it matches the sheet)'), acr,
+      h('label', {}, 'Name'), name, status,
+      h('div.btns', {},
+        h('button.primary', {
+          onclick: async () => {
+            const found = findCat(acr.value, name.value);
+            const nm = name.value.trim() || found?.cat.name;
+            if (!nm) { alert('Please type the cat’s name (the portal uses names).'); return; }
+            const cat = await ensureCat({ name: nm, acr: acr.value });
+            const b = await addToShift(sh, cat);
+            if (sheetFile) await addPhotos([sheetFile], { catId: cat.id, shiftId: sh.id, kind: 'sheet' });
+            nav(`#/cat/${b.id}`);
+          },
+        }, 'Use this cat'),
+        h('button', { onclick: start }, 'Start over')));
+  };
+
+  const start = () => {
+    sheetFile = null;
+    body.replaceChildren(
+      h('p.mute', {}, 'Point the camera at the kennel sheet so the ACR number is in focus. Reading happens on your phone and works offline.'),
+      h('button.primary.full', {
+        onclick: () => pickFiles({ capture: true }, async (files) => {
+          sheetFile = files[0];
+          const status = h('div', {}, 'Reading sheet…');
+          body.replaceChildren(h('img.scanimg', { src: objURL(sheetFile) }), status);
+          let parsed = { acr: '', name: '', candidates: [] };
+          try {
+            const canvas = await ocrCanvas(sheetFile);
+            const text = await readText(canvas, (m) => { if (m.status) status.textContent = `${m.status}${m.progress ? ' ' + Math.round(m.progress * 100) + '%' : ''}`; });
+            parsed = parseSheet(text);
+            status.textContent = parsed.acr ? 'Found a number. Please check it.' : 'Couldn’t find an ACR number. Type it below.';
+          } catch (e) {
+            status.textContent = 'Couldn’t read the sheet (' + e.message + '). Type it below.';
+          }
+          form(parsed);
+        }),
+      }, '📷 Take photo of sheet'),
+      h('button.full', { style: 'margin-top:10px', onclick: () => { body.replaceChildren(); form({ acr: '', name: '', candidates: [] }); } }, 'Type it instead'));
+  };
+  start();
+  return page;
+}
+
+const buildPost = (sh) => buildPostText(sh, S.cats);
+
+async function ReviewPage() {
+  const sh = curShift();
+  if (!sh) return h('div.page', {}, top('Finish shift'), h('p', {}, 'No shift yet.'));
+  const page = h('div.page', {}, top('Finish shift'));
+  const included = sh.blocks.filter(hasText);
+  const skipped = catBlocks(sh).filter((b) => !hasText(b));
+  const photos = (await db.byIndex('photos', 'shiftId', sh.id)).filter((p) => p.kind === 'cat');
+  const withFull = photos.filter((p) => p.blob);
+  const post = buildPost(sh);
+  const flagged = catBlocks(sh).filter((b) => b.flag).map(nameOf);
+
+  page.append(h('div.card', {},
+    h('div', {}, `✓ ${catBlocks(sh).filter(hasText).length} cat notes · ${included.filter((b) => b.type !== 'cat').length} other notes`),
+    h('div', {}, `${photos.length ? '✓' : '·'} ${photos.length} ${photos.length === 1 ? 'photo' : 'photos'} (${withFull.length} ready to send)`),
+    flagged.length ? h('div', { style: 'color:var(--warn)' }, `⚑ Flagged: ${flagged.join(', ')}`) : null,
+    skipped.length ? h('div.mute', {}, `No note yet: ${skipped.map(nameOf).join(', ')}`) : null));
+
+  page.append(h('h2', {}, 'Order'));
+  included.forEach((b, i) => {
+    const move = async (d) => {
+      const a = sh.blocks.indexOf(b), o = sh.blocks.indexOf(included[i + d]);
+      [sh.blocks[a], sh.blocks[o]] = [sh.blocks[o], sh.blocks[a]];
+      await saveShift(sh);
+      render({ keepScroll: true });
+    };
+    page.append(h('div.card.row', {},
+      h('div.grow', {}, h('span.name', {}, b.type === 'cat' ? nameOf(b) : 'Other note'), h('div.preview', {}, b.text)),
+      h('button.small', { disabled: i === 0, onclick: () => move(-1) }, '▲'),
+      h('button.small', { disabled: i === included.length - 1, onclick: () => move(1) }, '▼')));
+  });
+
+  page.append(
+    h('h2', {}, 'Step 1 · Paste the report'),
+    post ? h('pre.out', {}, post) : h('p.mute', {}, 'Nothing to copy yet. Write some notes first.'),
+    h('button.primary.full', { disabled: !post, onclick: async () => toast((await copyText(post)) ? 'Report copied' : 'Copy failed, select the text and copy it') }, 'Copy report'),
+    h('h2', {}, 'Step 2 · Send the photos'),
+    h('p.mute', {}, 'Choose “Save to Files” in the share sheet, then pick that folder in the portal’s photo uploader. Files are numbered in the same order as the report. They never go to your Photos library.'),
+    h('button.primary.full', { disabled: !withFull.length, onclick: () => exportPhotos(sh, included, withFull) }, `Send ${withFull.length} ${withFull.length === 1 ? 'photo' : 'photos'}`),
+    h('h2', {}, 'Step 3 · Clean up'),
+    h('p.mute', {}, 'Removes the full-size copies of photos you already sent. Small thumbnails stay on each cat’s history.'),
+    h('button.full', {
+      disabled: !photos.some((p) => p.exported && p.blob),
+      onclick: async () => {
+        const list = photos.filter((p) => p.exported && p.blob);
+        if (!confirm(`Remove full-size copies of ${list.length} sent photos?`)) return;
+        for (const p of list) await db.put('photos', { ...p, blob: null });
+        toast('Cleared');
+        render({ keepScroll: true });
+      },
+    }, 'Clear sent photos'));
+  return page;
+}
+
+async function exportPhotos(sh, included, photos) {
+  const plan = planPhotoExport(sh, photos, S.cats);
+  const files = plan.map(({ photo, filename }) => new File([photo.blob], filename, { type: 'image/jpeg' }));
+  const sent = plan.map((x) => x.photo);
+  try {
+    if (navigator.canShare?.({ files })) await navigator.share({ files, title: `Shelter ${sh.date}` });
+    else for (const f of files) { const a = h('a', { href: objURL(f), download: f.name }); document.body.append(a); a.click(); a.remove(); await new Promise((r) => setTimeout(r, 250)); }
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    alert('Could not open the share sheet: ' + e.message);
+    return;
+  }
+  if (confirm('Did the photos save OK? Tap OK to mark them as sent.')) {
+    for (const p of sent) await db.put('photos', { ...p, exported: true });
+    render({ keepScroll: true });
+  }
+}
+
+async function CatsPage() {
+  const page = h('div.page', {}, top('Cats'));
+  const q = h('input', { type: 'text', placeholder: 'Search by name or ACR' });
+  const list = h('div');
+  const draw = () => {
+    const s = q.value.trim().toLowerCase();
+    const cats = [...S.cats.values()].filter((c) => !s || c.name.toLowerCase().includes(s) || normAcr(c.acr).includes(normAcr(s) || '~~')).sort((a, b) => a.name.localeCompare(b.name));
+    list.replaceChildren(...cats.map((c) => h('div.card.tap', { onclick: () => nav(`#/catinfo/${c.id}`) },
+      h('span.name', {}, c.name), c.acr ? h('span.mute', {}, ` · ACR ${c.acr}`) : null, c.status === 'gone' ? h('span.badge', {}, 'gone') : null)));
+    if (!cats.length) list.append(h('p.mute', {}, 'No cats found.'));
+  };
+  q.oninput = draw;
+  draw();
+  page.append(q, list);
+  return page;
+}
+
+async function CatInfoPage(catId) {
+  const cat = S.cats.get(catId);
+  if (!cat) return h('div.page', {}, top('Not found', '#/cats'));
+  const page = h('div.page', {}, top(cat.name, '#/cats'));
+  const sh = curShift();
+  page.append(h('div.mute', {}, `${cat.acr ? 'ACR ' + cat.acr + ' · ' : ''}${cat.status === 'gone' ? 'Gone (adopted or transferred)' : 'Active'}`));
+  const btns = h('div.btns');
+  if (sh && cat.status !== 'gone' && !sh.blocks.some((b) => b.catId === cat.id)) {
+    btns.append(h('button.primary', { onclick: async () => { const b = await addToShift(sh, cat); nav(`#/cat/${b.id}`); } }, 'Add to this shift'));
+  }
+  btns.append(h('button', {
+    onclick: async () => { cat.status = cat.status === 'gone' ? 'active' : 'gone'; await saveCat(cat); render({ keepScroll: true }); },
+  }, cat.status === 'gone' ? 'Mark active' : 'Mark gone'));
+  page.append(btns);
+
+  const photos = (await db.byIndex('photos', 'catId', cat.id)).sort((a, b) => b.createdAt - a.createdAt);
+  const sheets = photos.filter((p) => p.kind === 'sheet');
+  if (sheets.length) page.append(h('h2', {}, 'Kennel sheet'), h('div.photos', {}, h('img', { src: objURL(sheets[0].blob || sheets[0].thumb), onclick: () => viewPhoto(sheets[0], () => render({ keepScroll: true })) })));
+  const cp = photos.filter((p) => p.kind === 'cat');
+  if (cp.length) page.append(h('h2', {}, 'Photos'), h('div.photos', {}, cp.map((p) => h('img', { src: objURL(p.thumb), onclick: () => viewPhoto(p, () => render({ keepScroll: true })) }))));
+  page.append(h('h2', {}, 'Notes'));
+  let any = false;
+  for (const s of S.shifts) {
+    const b = s.blocks.find((x) => x.type === 'cat' && x.catId === cat.id && hasText(x));
+    if (b) { any = true; page.append(h('div.last', {}, h('b', {}, fmtDate(s.date)), b.text)); }
+  }
+  if (!any) page.append(h('p.mute', {}, 'No notes yet.'));
+  return page;
+}
+
+function download(name, blob) {
+  const a = h('a', { href: objURL(blob), download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
+
+const blobToDataURL = (b) => new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
+
+async function SettingsPage() {
+  const page = h('div.page', {}, top('Settings'));
+  const photos = await db.all('photos');
+  const full = photos.filter((p) => p.blob);
+  const bytes = photos.reduce((n, p) => n + (p.blob?.size || 0) + (p.thumb?.size || 0), 0);
+  const persisted = (await navigator.storage?.persisted?.()) ? 'on' : 'off';
+
+  const phrases = h('textarea', { rows: 6 });
+  phrases.value = S.settings.phrases.join('\n');
+  const people = h('textarea', { rows: 3, placeholder: 'Mary\nSanny\nElsa' });
+  people.value = S.settings.people.join('\n');
+  const weeks = h('input', { type: 'number', min: '0', value: String(S.settings.keepWeeks || 0) });
+  const saveSettings = async () => {
+    S.settings.phrases = phrases.value.split('\n').map((x) => x.trim()).filter(Boolean);
+    S.settings.people = people.value.split('\n').map((x) => x.trim()).filter(Boolean);
+    S.settings.keepWeeks = Number(weeks.value) || 0;
+    await db.setMeta('settings', S.settings);
+    toast('Saved');
+  };
+  [phrases, people, weeks].forEach((el) => (el.onchange = saveSettings));
+
+  page.append(
+    h('h2', {}, 'Quick phrases'), h('div.mute', {}, 'One per line. They appear as tap-to-insert chips on each cat.'), phrases,
+    h('h2', {}, 'People shortcuts'), h('div.mute', {}, 'Names of staff and volunteers you mention often.'), people,
+    h('h2', {}, 'Storage'),
+    h('div.card', {},
+      h('div', {}, `Photos: ${fmtBytes(bytes)} (${full.length} full-size, ${photos.length} total)`),
+      h('div.mute', {}, `Keep-my-data protection: ${persisted}`)),
+    h('label', {}, 'Auto-delete full-size photos after this many weeks (0 = never)'), weeks,
+    h('h2', {}, 'Backup'),
+    h('p.mute', {}, 'Notes, cats and photo thumbnails. Save the file to Files or iCloud Drive now and then, since the app holds your only copy.'),
+    h('div.btns', {},
+      h('button', {
+        onclick: async () => {
+          const data = { version: 1, exportedAt: new Date().toISOString(), settings: S.settings, cats: [...S.cats.values()], shifts: S.shifts,
+            photos: await Promise.all(photos.map(async (p) => ({ ...p, blob: null, thumb: p.thumb ? await blobToDataURL(p.thumb) : null }))) };
+          const file = new File([JSON.stringify(data)], `catnotes-backup-${dateKey()}.json`, { type: 'application/json' });
+          try {
+            if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
+            else download(file.name, file);
+          } catch (e) { if (e.name !== 'AbortError') download(file.name, file); }
+        },
+      }, 'Export backup'),
+      h('button', {
+        onclick: () => {
+          const inp = h('input', { type: 'file', accept: 'application/json,.json', style: 'display:none' });
+          inp.onchange = async () => {
+            try {
+              const d = JSON.parse(await inp.files[0].text());
+              if (!confirm(`Restore ${d.cats.length} cats and ${d.shifts.length} shifts? Existing items with the same id are replaced.`)) return;
+              for (const c of d.cats) await db.put('cats', c);
+              for (const s of d.shifts) await db.put('shifts', s);
+              for (const p of d.photos || []) await db.put('photos', { ...p, thumb: p.thumb ? await (await fetch(p.thumb)).blob() : null });
+              if (d.settings) await db.setMeta('settings', d.settings);
+              await load();
+              toast('Restored');
+              render();
+            } catch (e) { alert('That file could not be restored: ' + e.message); }
+          };
+          document.body.append(inp);
+          inp.click();
+        },
+      }, 'Restore backup')));
+  return page;
+}
+
+// ---------- router ----------
+const routes = { home: Home, cat: CatPage, other: OtherPage, scan: ScanPage, review: ReviewPage, cats: CatsPage, catinfo: CatInfoPage, settings: SettingsPage };
+let lastHash = null;
+
+async function render({ keepScroll } = {}) {
+  for (const f of pending) f.flush();
+  urls.forEach((u) => URL.revokeObjectURL(u));
+  urls = [];
+  document.querySelectorAll('.overlay').forEach((o) => o.remove());
+  const [route, arg] = location.hash.replace(/^#\/?/, '').split('/');
+  const name = route || 'home';
+  const y = window.scrollY;
+  let page;
+  try {
+    page = await (routes[name] || Home)(arg);
+  } catch (e) {
+    console.error(e);
+    page = h('div.page', {}, h('p', {}, 'Something went wrong: ' + e.message));
+  }
+  app.replaceChildren(page, tabbar(routes[name] ? name : 'home'));
+  const same = lastHash === location.hash;
+  lastHash = location.hash;
+  window.scrollTo(0, keepScroll || same ? y : 0);
+}
+
+window.addEventListener('hashchange', () => render());
+document.addEventListener('visibilitychange', () => { if (document.hidden) for (const f of pending) f.flush(); });
+window.addEventListener('pagehide', () => { for (const f of pending) f.flush(); });
+
+(async () => {
+  await load();
+  navigator.storage?.persist?.();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  render();
+})();

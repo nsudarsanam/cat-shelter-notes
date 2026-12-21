@@ -1,0 +1,17 @@
+{
+  "name": "cat-shelter-notes",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Phone-first shift notes for cat shelter volunteers",
+  "scripts": {
+    "start": "node tests/e2e/server.mjs",
+    "test": "npm run test:unit && npm run test:e2e",
+    "test:unit": "node --test \"tests/unit/*.test.mjs\"",
+    "test:e2e": "node --test --test-timeout=240000 \"tests/e2e/*.test.mjs\"",
+    "build": "npm test"
+  },
+  "devDependencies": {
+    "playwright": "^1.49.0"
+  }
+}
