@@ -6,12 +6,12 @@ const root = new URL('../../', import.meta.url);
 const sw = readFileSync(new URL('sw.js', root), 'utf8');
 const listed = [...sw.matchAll(/'([^']+\.(?:js|css|html|png|gz|webmanifest))'/g)].map((m) => m[1]);
 
-test('every script in js/ is in the offline cache list (otherwise the app breaks offline)', () => {
+test('[R27] every script in js/ is in the offline cache list (otherwise the app breaks offline)', () => {
   for (const f of readdirSync(new URL('js/', root))) {
     assert.ok(listed.includes(`js/${f}`), `sw.js does not cache js/${f}`);
   }
 });
 
-test('every file in the offline cache list exists', () => {
+test('[R27] every file in the offline cache list exists', () => {
   for (const f of listed) assert.ok(existsSync(new URL(f, root)), `sw.js lists missing file ${f}`);
 });

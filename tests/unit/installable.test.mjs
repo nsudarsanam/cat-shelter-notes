@@ -1,0 +1,32 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+
+const root = new URL('../../', import.meta.url);
+const manifest = JSON.parse(readFileSync(new URL('manifest.webmanifest', root), 'utf8'));
+const html = readFileSync(new URL('index.html', root), 'utf8');
+
+test('[R30] the web app manifest makes it installable on the iPhone home screen', () => {
+  assert.equal(manifest.display, 'standalone');
+  assert.ok(manifest.name && manifest.short_name);
+  assert.equal(manifest.start_url, './', 'relative, so it works from a GitHub Pages sub-folder');
+  for (const icon of manifest.icons) assert.ok(existsSync(new URL(icon.src, root)), `${icon.src} exists`);
+  assert.ok(manifest.icons.some((i) => i.sizes === '512x512'));
+});
+
+test('[R30] the page has the iOS home-screen tags and a phone viewport', () => {
+  assert.match(html, /rel="manifest"/);
+  assert.match(html, /apple-touch-icon/);
+  assert.match(html, /apple-mobile-web-app-capable/);
+  assert.match(html, /viewport-fit=cover/);
+  assert.ok(existsSync(new URL('icons/icon-180.png', root)));
+});
+
+test('[R28] no page or script references another website', () => {
+  const files = ['index.html', 'js/app.js', 'js/db.js', 'js/images.js', 'js/logic.js', 'js/ocr.js', 'js/util.js', 'sw.js', 'style.css'];
+  for (const f of files) {
+    const text = readFileSync(new URL(f, root), 'utf8');
+    assert.doesNotMatch(text, /https?:\/\/(?!www\.w3\.org)/, `${f} mentions an external URL`);
+    assert.doesNotMatch(text, /\bfetch\(\s*['"`]https?:/, `${f} fetches an external URL`);
+  }
+});
