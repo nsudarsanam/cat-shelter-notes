@@ -22,9 +22,8 @@ for (const f of testFiles) {
 
 test('requirements are numbered without gaps or repeats', () => {
   assert.ok(requirements.length > 0);
-  const ids = requirements.map((r) => Number(r.id.slice(1)));
-  assert.deepEqual(ids, [...new Set(ids)].sort((a, b) => a - b), 'IDs are unique and in order');
-  assert.equal(ids.at(-1), ids.length, 'IDs run R1..Rn with no gaps');
+  const ids = requirements.map((r) => Number(r.id.slice(1))).sort((a, b) => a - b);
+  assert.deepEqual(ids, ids.map((_, i) => i + 1), 'IDs run R1..Rn, each used once (they may be grouped by topic in any order)');
 });
 
 test('every built requirement has at least one real test tagged with its ID', () => {

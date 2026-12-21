@@ -35,17 +35,25 @@ A requirement that isn't built yet is marked `(not built yet)` and must have a `
 
 ## Photos
 - **R21** Photos are taken inside the app with the camera (never saved to the iPhone Photos library); a separate "From library" choice also exists.
-- **R22** Photos are shrunk (at most 1600 px on the long side, under 500 KB) and get a small thumbnail.
+- **R22** Photos are shrunk and get a small thumbnail: cat and sheet photos to at most 1600 px and under 500 KB; photos of handwritten notes to at most 2000 px so the writing stays readable.
 - **R23** Each photo is tagged with its cat and its shift; photos can be viewed and deleted.
 - **R24** Sending photos opens the share sheet with files named `NN_Name.jpg` in report order; they are marked sent only after the person confirms.
 - **R25** "Clear sent photos" removes the full-size copies of sent photos and keeps the thumbnails; photos older than a chosen number of weeks are cleared automatically.
 
 ## Data, privacy and offline
-- **R26** Backup exports cats, shifts, settings and photo thumbnails, and restoring brings them back.
+- **R26** Backup exports cats, shifts, settings and photo thumbnails, and restoring brings them back. The Gemini key is never put in a backup, and restoring keeps the key already on the phone.
 - **R27** After the first load the whole app, including reading kennel sheets, works with no internet.
-- **R28** No data leaves the phone: the app makes no requests to any other site.
+- **R28** No data leaves the phone: the app makes no requests to any other site, except photos of handwritten notes sent to Gemini when the person has switched that on and added their own key (R36).
 - **R29** A storage meter in Settings shows how much space photos use.
 - **R30** Notes and cats stay local to the device and the app code makes it possible to install on the iPhone home screen (web app manifest, icons).
+
+## Handwritten notes
+- **R32** A cat has a "Photo of my notes" button that opens the camera. The photo is saved in the app with the cat and shift, shown apart from the cat's portrait photos, and never included when sending photos to the portal.
+- **R33** When transcription is switched on and a key is set, a notes photo is read by Gemini and only the newest handwritten entry is transcribed into the "From the sheet" box, which can be edited. The photo stays so the text can be checked against it. A second photo adds to the text; a photo with no handwriting adds nothing and says so.
+- **R34** With no signal a notes photo waits and is transcribed automatically when the connection returns, or when "Transcribe now" is tapped. If Gemini refuses (bad key, limit reached) the reason is shown and the photo can be retried.
+- **R35** A cat's note is the "From the sheet" text followed by the "Extra notes" the person types or dictates. The report, previews, history and Sheet view use both, and the Finish screen warns about notes still waiting to be transcribed.
+- **R36** Transcription is off until the person turns it on and adds their own Gemini key in Settings (with a Test key button). The key stays on the phone, is sent only in a request header to Google, and never in a web address. Only notes photos are sent: never kennel-sheet scans or cat photos.
+- **R37** "Clear sent photos" also removes the full-size copy of notes photos that have been transcribed, keeping their thumbnails; notes photos still waiting are kept.
 
 ## Adoption visits
 - **R31** Log an adoption visit: visitor, cats viewed with a reaction, and an outcome; choosing "adopted" marks that cat gone; private visitor details are not included in the copied report. (not built yet)

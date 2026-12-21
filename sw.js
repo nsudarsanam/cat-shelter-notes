@@ -2,7 +2,7 @@
 const VERSION = 'catnotes-v1';
 const SHELL = [
   './', 'index.html', 'style.css', 'manifest.webmanifest',
-  'js/app.js', 'js/db.js', 'js/logic.js', 'js/util.js', 'js/images.js', 'js/ocr.js',
+  'js/app.js', 'js/db.js', 'js/logic.js', 'js/transcribe.js', 'js/util.js', 'js/images.js', 'js/ocr.js',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 const VENDOR = [

@@ -22,10 +22,11 @@ test('[R30] the page has the iOS home-screen tags and a phone viewport', () => {
   assert.ok(existsSync(new URL('icons/icon-180.png', root)));
 });
 
-test('[R28] no page or script references another website', () => {
-  const files = ['index.html', 'js/app.js', 'js/db.js', 'js/images.js', 'js/logic.js', 'js/ocr.js', 'js/util.js', 'sw.js', 'style.css'];
+test('[R28] no page or script references another website (except the optional Gemini address)', () => {
+  const files = ['index.html', 'js/app.js', 'js/db.js', 'js/images.js', 'js/logic.js', 'js/ocr.js', 'js/util.js', 'js/transcribe.js', 'sw.js', 'style.css'];
   for (const f of files) {
-    const text = readFileSync(new URL(f, root), 'utf8');
+    // The one allowed destination: Google's Gemini API, used only for the optional handwriting feature (R36).
+    const text = readFileSync(new URL(f, root), 'utf8').replaceAll('https://generativelanguage.googleapis.com/v1beta/models/', '');
     assert.doesNotMatch(text, /https?:\/\/(?!www\.w3\.org)/, `${f} mentions an external URL`);
     assert.doesNotMatch(text, /\bfetch\(\s*['"`]https?:/, `${f} fetches an external URL`);
   }

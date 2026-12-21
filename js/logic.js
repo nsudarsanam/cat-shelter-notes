@@ -1,7 +1,9 @@
 // Pure logic (no DOM, no storage) so it can be unit-tested with `npm test`.
 
 export const normAcr = (a) => (a || '').toUpperCase().replace(/^ACR/, '').replace(/[^A-Z0-9]/g, '');
-export const hasText = (b) => (b.text || '').trim().length > 0;
+/** A cat's note: the text read from the sheet, then the extra notes typed or dictated. */
+export const noteText = (b) => [b.sheetText, b.text].map((t) => (t || '').trim()).filter(Boolean).join(' ');
+export const hasText = (b) => noteText(b).length > 0;
 export const catBlocks = (s) => s.blocks.filter((b) => b.type === 'cat');
 export const safeName = (s) => s.replace(/[^\w\-]+/g, '_').replace(/^_+|_+$/g, '') || 'cat';
 
@@ -9,7 +11,7 @@ export const safeName = (s) => s.replace(/[^\w\-]+/g, '_').replace(/^_+|_+$/g, '
 export function buildPost(shift, cats) {
   return shift.blocks
     .filter(hasText)
-    .map((b) => (b.type === 'cat' ? `${cats.get(b.catId)?.name || 'Unknown cat'} - ${b.text.trim()}` : b.text.trim()))
+    .map((b) => (b.type === 'cat' ? `${cats.get(b.catId)?.name || 'Unknown cat'} - ${noteText(b)}` : noteText(b)))
     .join('\n\n');
 }
 
@@ -18,7 +20,7 @@ export function previousNote(shifts, shift, catId) {
   const older = shifts.filter((s) => s.date < shift.date).sort((a, b) => b.date.localeCompare(a.date));
   for (const s of older) {
     const b = s.blocks.find((x) => x.type === 'cat' && x.catId === catId && hasText(x));
-    if (b) return { date: s.date, text: b.text };
+    if (b) return { date: s.date, text: noteText(b) };
   }
   return null;
 }

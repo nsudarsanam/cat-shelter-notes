@@ -38,3 +38,6 @@ label{display:block;font-size:14px;color:var(--mute);margin:12px 0 4px}
 pre.out{white-space:pre-wrap;font:15px/1.45 ui-monospace,Menlo,monospace;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;max-height:50vh;overflow:auto}
 .step{display:flex;gap:10px;align-items:flex-start}.step .n{background:var(--accent);color:var(--accent-ink);border-radius:50%;width:26px;height:26px;display:grid;place-items:center;font-weight:700;flex:none;font-size:14px}
 .scanimg{width:100%;max-height:220px;object-fit:contain;border-radius:12px;background:#000;margin:8px 0}
+
+.nphoto{position:relative;flex:none}.nphoto .badge{position:absolute;left:4px;bottom:8px;margin:0}
+label.row{display:flex;gap:10px;align-items:center;font-size:16px}

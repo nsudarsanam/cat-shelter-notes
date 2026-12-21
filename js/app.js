@@ -1,8 +1,9 @@
 import * as db from './db.js';
 import { h, uid, dateKey, fmtDate, fmtBytes, debounce, toast, copyText, autosize } from './util.js';
-import { normAcr, hasText, catBlocks, buildPost as buildPostText, previousNote as previousNoteIn, newShiftCatOrder, planPhotoExport } from './logic.js';
+import { normAcr, hasText, noteText, catBlocks, buildPost as buildPostText, previousNote as previousNoteIn, newShiftCatOrder, planPhotoExport } from './logic.js';
 import { processImage, ocrCanvas } from './images.js';
 import { readText, parseSheet } from './ocr.js';
+import { transcribe, testKey, DEFAULT_MODEL } from './transcribe.js';
 
 const DEFAULT_PHRASES = [
   'Played with the wand toy', 'Played with the noodle', 'Gave dry treats', 'Gave wet food',
@@ -10,7 +11,7 @@ const DEFAULT_PHRASES = [
   'Friendly, came to the front', 'Shy, stayed in the back', 'Sneezing a bit', 'Eyes clear',
 ];
 
-const S = { cats: new Map(), shifts: [], settings: { phrases: DEFAULT_PHRASES, people: [], keepWeeks: 0 }, curId: null };
+const S = { cats: new Map(), shifts: [], settings: { phrases: DEFAULT_PHRASES, people: [], keepWeeks: 0, geminiOn: false, geminiKey: '', geminiModel: '' }, curId: null };
 const app = document.getElementById('app');
 let urls = [];
 const objURL = (b) => {
@@ -108,8 +109,11 @@ async function ensureCat({ name, acr }) {
 
 async function addPhotos(files, { catId, shiftId, kind }) {
   for (const f of files) {
-    const { full, thumb } = await processImage(f, kind === 'sheet' ? 1200 : 1600);
-    await db.put('photos', { id: uid(), catId, shiftId, kind, blob: full, thumb, createdAt: Date.now(), exported: false });
+    const { full, thumb } = await processImage(f, kind === 'sheet' ? 1200 : kind === 'notes' ? 2000 : 1600);
+    await db.put('photos', {
+      id: uid(), catId, shiftId, kind, blob: full, thumb, createdAt: Date.now(), exported: false,
+      ...(kind === 'notes' ? { status: 'waiting', error: '' } : {}),
+    });
   }
 }
 
@@ -124,6 +128,43 @@ function pickFiles({ capture, multiple }, cb) {
   };
   document.body.append(inp);
   inp.click();
+}
+
+// ---------- handwriting transcription (optional, Gemini) ----------
+let transcribing = false;
+const notesChanged = () => document.dispatchEvent(new Event('notes-updated'));
+const transcriptionReady = () => !!(S.settings.geminiOn && S.settings.geminiKey);
+
+async function transcribeQueue({ retryFailed = false } = {}) {
+  if (transcribing || !transcriptionReady()) return;
+  transcribing = true;
+  try {
+    const todo = (await db.all('photos')).filter((p) => p.kind === 'notes' && p.blob && (['waiting', 'reading'].includes(p.status) || (retryFailed && p.status === 'failed')));
+    for (const p of todo) {
+      await db.put('photos', { ...p, status: 'reading', error: '' });
+      notesChanged();
+      try {
+        const text = await transcribe({ blob: p.blob, key: S.settings.geminiKey, model: S.settings.geminiModel || DEFAULT_MODEL, today: dateKey() });
+        const sh = S.shifts.find((x) => x.id === p.shiftId);
+        const b = sh?.blocks.find((x) => x.type === 'cat' && x.catId === p.catId);
+        if (b && text) {
+          b.sheetText = b.sheetText?.trim() ? `${b.sheetText.trimEnd()}\n${text}` : text;
+          await saveShift(sh);
+        }
+        await db.put('photos', { ...p, status: 'done', error: text ? '' : 'No handwriting found in this photo.' });
+      } catch (e) {
+        if (e.offline) {
+          await db.put('photos', { ...p, status: 'waiting', error: 'No connection. It will be read when you are back online.' });
+          notesChanged();
+          break;
+        }
+        await db.put('photos', { ...p, status: 'failed', error: e.message });
+      }
+      notesChanged();
+    }
+  } finally {
+    transcribing = false;
+  }
 }
 
 // ---------- layout ----------
@@ -218,7 +259,7 @@ async function Home() {
             b.flag ? h('span.badge.flag', {}, 'flag') : null,
             count.get(b.catId) ? h('span.badge', {}, `📷 ${count.get(b.catId)}`) : null),
           hasText(b) ? h('span.badge.done', {}, '✓') : null),
-        hasText(b) ? h('div.preview', {}, b.text) : h('div.mute', {}, 'No note yet')));
+        hasText(b) ? h('div.preview', {}, noteText(b)) : h('div.mute', {}, 'No note yet')));
     } else {
       page.append(h('div.card.tap', { onclick: () => nav(`#/other/${b.id}`) },
         h('div.name', {}, 'Other note'),
@@ -249,7 +290,7 @@ async function addOther() {
 }
 
 function textEditor(block, shift, { placeholder, field = 'text', rows } = {}) {
-  const ta = h('textarea', { placeholder, rows });
+  const ta = h('textarea', { placeholder, rows, 'data-field': field });
   ta.value = block[field] || '';
   const save = debounce(async () => { await saveShift(shift); pending.delete(save); }, 300);
   ta.addEventListener('input', () => {
@@ -276,7 +317,10 @@ async function CatPage(blockId) {
   if (!b) return h('div.page', {}, top('Not found', '#/'));
   const cat = S.cats.get(b.catId);
   const page = h('div.page');
-  const note = textEditor(b, sh, { placeholder: 'What did you do? How was the cat? Any physical issues?' });
+  const notesPhotos = (await db.byIndex('photos', 'shiftId', sh.id)).filter((p) => p.catId === cat.id && p.kind === 'notes').sort((a, c) => a.createdAt - c.createdAt);
+  const showSheet = !!b.sheetText || notesPhotos.length > 0;
+  const sheetText = showSheet ? textEditor(b, sh, { placeholder: 'Text read from your handwriting appears here. Fix anything it got wrong.', field: 'sheetText' }) : null;
+  const note = textEditor(b, sh, { placeholder: showSheet ? 'Anything to add (typed or dictated)' : 'What did you do? How was the cat? Any physical issues?' });
   const short = textEditor(b, sh, { placeholder: '1 to 2 lines for the kennel paper (optional)', field: 'short', rows: 2 });
   short.style.minHeight = '60px';
   const prev = previousNote(sh, cat.id);
@@ -292,14 +336,31 @@ async function CatPage(blockId) {
     await addPhotos(files, { catId: cat.id, shiftId: sh.id, kind: 'cat' });
     loadPhotos();
   });
+  const addNotesPhoto = () => pickFiles({ capture: true }, async (files) => {
+    toast('Saving photo…');
+    await addPhotos(files, { catId: cat.id, shiftId: sh.id, kind: 'notes' });
+    await render({ keepScroll: true });
+    transcribeQueue();
+  });
   const nameIn = h('input', { type: 'text', value: cat.name });
   const acrIn = h('input', { type: 'text', value: cat.acr, placeholder: 'ACR number' });
   nameIn.onchange = async () => { if (nameIn.value.trim()) { cat.name = nameIn.value.trim(); await saveCat(cat); } };
   acrIn.onchange = async () => { cat.acr = normAcr(acrIn.value); await saveCat(cat); };
 
   page.append(
-    top(cat.name, '#/', h('button.small', { onclick: () => { note._save.flush(); short._save.flush(); sheetView(b.short || b.text); } }, 'Sheet view')),
+    top(cat.name, '#/', h('button.small', { onclick: () => { note._save.flush(); short._save.flush(); sheetView(b.short || noteText(b)); } }, 'Sheet view')),
     prev ? h('div.last', {}, h('b', {}, `Last time · ${fmtDate(prev.date, { month: 'short', day: 'numeric' })}`), prev.text) : null,
+    h('div.btns', {}, h('button.primary', { onclick: () => addNotesPhoto() }, '✍️ Photo of my notes')),
+    notesPhotos.length ? h('div.photos', {}, notesPhotos.map((p) => h('div.nphoto', {},
+      h('img', { src: objURL(p.thumb), onclick: () => viewPhoto(p, () => render({ keepScroll: true })) }),
+      h('span.badge', { class: p.status === 'failed' ? 'badge flag' : p.status === 'done' ? 'badge done' : 'badge' },
+        { waiting: 'waiting', reading: 'reading…', done: '✓ read', failed: 'failed' }[p.status] || p.status)))) : null,
+    ...notesPhotos.filter((p) => p.error).map((p) => h('div.mute', {}, p.error)),
+    notesPhotos.length && !transcriptionReady() ? h('div.banner', {}, 'Reading handwriting is off. Turn it on in Settings (Handwriting) to have these photos turned into text.') : null,
+    notesPhotos.some((p) => ['waiting', 'failed'].includes(p.status)) && transcriptionReady()
+      ? h('button.small', { onclick: () => { toast('Reading…'); transcribeQueue({ retryFailed: true }); } }, 'Transcribe now') : null,
+    showSheet ? h('label', {}, 'From the sheet') : null, sheetText,
+    showSheet ? h('label', {}, 'Extra notes') : null,
     note,
     h('div.chips', {}, S.settings.people.map((p) => h('button.chip', { onclick: () => insertInto(note, p) }, p))),
     h('div.chips', {}, S.settings.phrases.map((p) => h('button.chip', { onclick: () => insertInto(note, p.replace(/\.?$/, '.')) }, p))),
@@ -429,6 +490,9 @@ async function ReviewPage() {
   const skipped = catBlocks(sh).filter((b) => !hasText(b));
   const photos = (await db.byIndex('photos', 'shiftId', sh.id)).filter((p) => p.kind === 'cat');
   const withFull = photos.filter((p) => p.blob);
+  const allPhotos = await db.all('photos');
+  const notesWaiting = allPhotos.filter((p) => p.kind === 'notes' && p.shiftId === sh.id && ['waiting', 'reading', 'failed'].includes(p.status));
+  const clearable = allPhotos.filter((p) => p.blob && (p.exported || (p.kind === 'notes' && p.status === 'done')));
   const post = buildPost(sh);
   const flagged = catBlocks(sh).filter((b) => b.flag).map(nameOf);
 
@@ -436,6 +500,8 @@ async function ReviewPage() {
     h('div', {}, `✓ ${catBlocks(sh).filter(hasText).length} cat notes · ${included.filter((b) => b.type !== 'cat').length} other notes`),
     h('div', {}, `${photos.length ? '✓' : '·'} ${photos.length} ${photos.length === 1 ? 'photo' : 'photos'} (${withFull.length} ready to send)`),
     flagged.length ? h('div', { style: 'color:var(--warn)' }, `⚑ Flagged: ${flagged.join(', ')}`) : null,
+    notesWaiting.length ? h('div', { style: 'color:var(--warn)' }, `✍️ ${notesWaiting.length} handwritten ${notesWaiting.length === 1 ? 'note is' : 'notes are'} not transcribed yet, so they are missing from the report.`) : null,
+    notesWaiting.length && transcriptionReady() ? h('button.small', { style: 'margin-top:8px', onclick: async () => { toast('Reading…'); await transcribeQueue({ retryFailed: true }); render({ keepScroll: true }); } }, 'Transcribe now') : null,
     skipped.length ? h('div.mute', {}, `No note yet: ${skipped.map(nameOf).join(', ')}`) : null));
 
   page.append(h('h2', {}, 'Order'));
@@ -447,7 +513,7 @@ async function ReviewPage() {
       render({ keepScroll: true });
     };
     page.append(h('div.card.row', {},
-      h('div.grow', {}, h('span.name', {}, b.type === 'cat' ? nameOf(b) : 'Other note'), h('div.preview', {}, b.text)),
+      h('div.grow', {}, h('span.name', {}, b.type === 'cat' ? nameOf(b) : 'Other note'), h('div.preview', {}, noteText(b))),
       h('button.small', { disabled: i === 0, onclick: () => move(-1) }, '▲'),
       h('button.small', { disabled: i === included.length - 1, onclick: () => move(1) }, '▼')));
   });
@@ -462,10 +528,10 @@ async function ReviewPage() {
     h('h2', {}, 'Step 3 · Clean up'),
     h('p.mute', {}, 'Removes the full-size copies of photos you already sent. Small thumbnails stay on each cat’s history.'),
     h('button.full', {
-      disabled: !photos.some((p) => p.exported && p.blob),
+      disabled: !clearable.length,
       onclick: async () => {
-        const list = photos.filter((p) => p.exported && p.blob);
-        if (!confirm(`Remove full-size copies of ${list.length} sent photos?`)) return;
+        const list = clearable;
+        if (!confirm(`Remove full-size copies of ${list.length} sent or transcribed photos?`)) return;
         for (const p of list) await db.put('photos', { ...p, blob: null });
         toast('Cleared');
         render({ keepScroll: true });
@@ -533,7 +599,7 @@ async function CatInfoPage(catId) {
   let any = false;
   for (const s of S.shifts) {
     const b = s.blocks.find((x) => x.type === 'cat' && x.catId === cat.id && hasText(x));
-    if (b) { any = true; page.append(h('div.last', {}, h('b', {}, fmtDate(s.date)), b.text)); }
+    if (b) { any = true; page.append(h('div.last', {}, h('b', {}, fmtDate(s.date)), noteText(b))); }
   }
   if (!any) page.append(h('p.mute', {}, 'No notes yet.'));
   return page;
@@ -560,18 +626,38 @@ async function SettingsPage() {
   const people = h('textarea', { rows: 3, placeholder: 'Mary\nSanny\nElsa' });
   people.value = S.settings.people.join('\n');
   const weeks = h('input', { type: 'number', min: '0', value: String(S.settings.keepWeeks || 0) });
+  const gOn = h('input', { type: 'checkbox', checked: !!S.settings.geminiOn, style: 'width:auto' });
+  const gKey = h('input', { type: 'password', value: S.settings.geminiKey || '', placeholder: 'Paste your Gemini API key', autocomplete: 'off' });
+  const gModel = h('input', { type: 'text', value: S.settings.geminiModel || '', placeholder: DEFAULT_MODEL });
   const saveSettings = async () => {
     S.settings.phrases = phrases.value.split('\n').map((x) => x.trim()).filter(Boolean);
     S.settings.people = people.value.split('\n').map((x) => x.trim()).filter(Boolean);
     S.settings.keepWeeks = Number(weeks.value) || 0;
+    S.settings.geminiOn = gOn.checked;
+    S.settings.geminiKey = gKey.value.trim();
+    S.settings.geminiModel = gModel.value.trim();
     await db.setMeta('settings', S.settings);
     toast('Saved');
+    transcribeQueue();
   };
-  [phrases, people, weeks].forEach((el) => (el.onchange = saveSettings));
+  [phrases, people, weeks, gOn, gKey, gModel].forEach((el) => (el.onchange = saveSettings));
 
   page.append(
     h('h2', {}, 'Quick phrases'), h('div.mute', {}, 'One per line. They appear as tap-to-insert chips on each cat.'), phrases,
     h('h2', {}, 'People shortcuts'), h('div.mute', {}, 'Names of staff and volunteers you mention often.'), people,
+    h('h2', {}, 'Handwriting (optional)'),
+    h('p.mute', {}, 'Photograph the notes you wrote on the kennel sheet and have Google’s Gemini turn the newest entry into text. Only those notes photos are sent to Google, using your own key from Google AI Studio. The key stays on this phone. Leave this off to keep everything on the phone.'),
+    h('label.row', { style: 'color:var(--ink)' }, gOn, 'Read handwritten notes with Gemini'),
+    h('label', {}, 'Gemini API key'), gKey,
+    h('label', {}, 'Model (leave blank for the default)'), gModel,
+    h('div.btns', {}, h('button', {
+      onclick: async () => {
+        await saveSettings();
+        if (!gKey.value.trim()) { alert('Paste your Gemini key first.'); return; }
+        try { await testKey({ key: gKey.value.trim(), model: gModel.value.trim() || DEFAULT_MODEL }); toast('Key works'); }
+        catch (e) { alert(e.offline ? 'No connection right now.' : e.message); }
+      },
+    }, 'Test key')),
     h('h2', {}, 'Storage'),
     h('div.card', {},
       h('div', {}, `Photos: ${fmtBytes(bytes)} (${full.length} full-size, ${photos.length} total)`),
@@ -582,7 +668,8 @@ async function SettingsPage() {
     h('div.btns', {},
       h('button', {
         onclick: async () => {
-          const data = { version: 1, exportedAt: new Date().toISOString(), settings: S.settings, cats: [...S.cats.values()], shifts: S.shifts,
+          const { geminiKey: _omit, ...safeSettings } = S.settings; // the key never goes into a backup
+          const data = { version: 1, exportedAt: new Date().toISOString(), settings: safeSettings, cats: [...S.cats.values()], shifts: S.shifts,
             photos: await Promise.all(photos.map(async (p) => ({ ...p, blob: null, thumb: p.thumb ? await blobToDataURL(p.thumb) : null }))) };
           const file = new File([JSON.stringify(data)], `catnotes-backup-${dateKey()}.json`, { type: 'application/json' });
           try {
@@ -601,7 +688,7 @@ async function SettingsPage() {
               for (const c of d.cats) await db.put('cats', c);
               for (const s of d.shifts) await db.put('shifts', s);
               for (const p of d.photos || []) await db.put('photos', { ...p, thumb: p.thumb ? await (await fetch(p.thumb)).blob() : null });
-              if (d.settings) await db.setMeta('settings', d.settings);
+              if (d.settings) await db.setMeta('settings', { ...d.settings, geminiKey: S.settings.geminiKey || '' });
               await load();
               toast('Restored');
               render();
@@ -641,6 +728,13 @@ async function render({ keepScroll } = {}) {
 }
 
 window.addEventListener('hashchange', () => render());
+window.addEventListener('online', () => transcribeQueue());
+document.addEventListener('notes-updated', () => {
+  if (!/^#\/(cat|review)/.test(location.hash)) return;
+  const typing = ['TEXTAREA', 'INPUT'].includes(document.activeElement?.tagName);
+  if (typing) document.addEventListener('focusout', () => render({ keepScroll: true }), { once: true });
+  else render({ keepScroll: true });
+});
 document.addEventListener('visibilitychange', () => { if (document.hidden) for (const f of pending) f.flush(); });
 window.addEventListener('pagehide', () => { for (const f of pending) f.flush(); });
 
@@ -649,4 +743,5 @@ window.addEventListener('pagehide', () => { for (const f of pending) f.flush(); 
   navigator.storage?.persist?.();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   render();
+  transcribeQueue();
 })();
