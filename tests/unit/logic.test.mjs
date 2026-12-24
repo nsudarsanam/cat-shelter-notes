@@ -142,3 +142,13 @@ test('[R41] old visitor details are cleared, recent ones and the report paragrap
   assert.equal(shifts[0].blocks[0].outcome, 'looking');
   assert.deepEqual(clearOldVisitorDetails([mk('2020-01-01')], 0, '2026-12-20'), [], '0 means never');
 });
+
+import { isEmptyBlock } from '../../js/logic.js';
+
+test('[R10] [R31] only untouched notes and visits count as empty', () => {
+  assert.equal(isEmptyBlock({ type: 'general', text: '  ' }), true);
+  assert.equal(isEmptyBlock({ type: 'visit', viewed: [], name: '', outcome: '', text: '' }), true);
+  for (const b of [{ type: 'general', text: 'x' }, { type: 'visit', name: 'Jane' }, { type: 'visit', outcome: 'looking' }, { type: 'visit', viewed: [{ catId: 'a' }] }, { type: 'cat', text: '' }]) {
+    assert.equal(isEmptyBlock(b), false, JSON.stringify(b));
+  }
+});

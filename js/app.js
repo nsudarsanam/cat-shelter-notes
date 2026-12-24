@@ -1,6 +1,6 @@
 import * as db from './db.js';
 import { h, uid, dateKey, fmtDate, fmtBytes, debounce, toast, copyText, autosize } from './util.js';
-import { normAcr, hasText, noteText, blockText, visitText, OUTCOMES, clearOldVisitorDetails, withoutVisitorDetails, catBlocks, buildPost as buildPostText, previousNote as previousNoteIn, newShiftCatOrder, planPhotoExport } from './logic.js';
+import { normAcr, hasText, noteText, blockText, visitText, OUTCOMES, clearOldVisitorDetails, withoutVisitorDetails, catBlocks, isEmptyBlock, buildPost as buildPostText, previousNote as previousNoteIn, newShiftCatOrder, planPhotoExport } from './logic.js';
 import { processImage, ocrCanvas } from './images.js';
 import { readText, parseSheet } from './ocr.js';
 import { transcribe, testKey, DEFAULT_MODEL } from './transcribe.js';
@@ -259,6 +259,7 @@ async function Home() {
           h('div.grow', {}, h('span.name', {}, nameOf(b)),
             c?.acr ? h('span.mute', {}, ` · ACR ${c.acr}`) : null,
             b.flag ? h('span.badge.flag', {}, 'flag') : null,
+            c?.status === 'gone' ? h('span.badge.gone', {}, c.adoptedOn ? 'adopted' : 'gone') : null,
             count.get(b.catId) ? h('span.badge', {}, `📷 ${count.get(b.catId)}`) : null),
           hasText(b) ? h('span.badge.done', {}, '✓') : null),
         hasText(b) ? h('div.preview', {}, noteText(b)) : h('div.mute', {}, 'No note yet')));
@@ -841,6 +842,16 @@ async function SettingsPage() {
 const routes = { visit: VisitPage, home: Home, cat: CatPage, other: OtherPage, scan: ScanPage, review: ReviewPage, cats: CatsPage, catinfo: CatInfoPage, settings: SettingsPage };
 let lastHash = null;
 
+// Tapping "+ Note" or "+ Visit" and leaving without entering anything keeps nothing.
+async function dropEmptyBlocks(editingId) {
+  for (const s of S.shifts) {
+    const kept = s.blocks.filter((b) => b.id === editingId || !isEmptyBlock(b));
+    if (kept.length === s.blocks.length) continue;
+    s.blocks = kept;
+    await saveShift(s);
+  }
+}
+
 async function render({ keepScroll } = {}) {
   for (const f of pending) f.flush();
   urls.forEach((u) => URL.revokeObjectURL(u));
@@ -848,6 +859,7 @@ async function render({ keepScroll } = {}) {
   document.querySelectorAll('.overlay').forEach((o) => o.remove());
   const [route, arg] = location.hash.replace(/^#\/?/, '').split('/');
   const name = route || 'home';
+  await dropEmptyBlocks(['other', 'visit'].includes(name) ? arg : null);
   const y = window.scrollY;
   let page;
   try {

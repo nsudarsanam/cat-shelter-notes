@@ -22,6 +22,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rm -rf .git .github node_modules tests package.json package-lock.json
+      - name: Stamp the offline cache with this version
+        run: sed -i "s/catnotes-v1/catnotes-${GITHUB_SHA::12}/" sw.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

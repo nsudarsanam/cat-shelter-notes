@@ -95,3 +95,30 @@ test('[R20] History shows earlier notes; cats can be searched by name or ACR; a 
   assert.equal(await app.page.textContent('h1'), 'Dax');
   await app.done();
 });
+
+test('[R10] [R31] "+ Note" and "+ Visit" keep nothing if left empty, however you leave', async () => {
+  const app = await env.open();
+  await app.seed({ cats: [A], shifts: [{ id: 's1', date: day(1), blocks: [{ catId: 'a' }, { type: 'general' }] }] }); // one stale empty note
+  await app.nav('#/');
+  assert.equal(await app.page.locator('text=Other note').count(), 0, 'old empty notes are tidied away');
+  for (const [button, away] of [['+ Note', '#/'], ['+ Visit', '#/review'], ['+ Visit', '#/scan'], ['+ Note', '#/cats']]) {
+    await app.nav('#/');
+    await app.page.click(`button:has-text("${button}")`);
+    await app.page.waitForSelector('h1:has-text("Other note"), h1:has-text("Adoption visit")');
+    await app.nav(away);
+  }
+  await app.settle();
+  assert.deepEqual((await app.dump('shifts'))[0].blocks.map((b) => b.type), ['cat']);
+  await app.done();
+});
+
+test('[R18] a cat marked gone that has a note stays listed with a "gone" badge', async () => {
+  const app = await env.open();
+  await app.seed({ cats: [A, B], shifts: [{ id: 's1', date: day(1), blocks: [{ catId: 'a', text: 'said goodbye' }, { catId: 'b' }] }] });
+  await app.openCat('Pixel');
+  await app.page.click('text=Mark gone');
+  await app.page.waitForSelector('text=Scan kennel sheet');
+  assert.equal(await app.page.locator('.card.tap:has-text("Pixel") .badge.gone').textContent(), 'gone');
+  assert.equal(await app.page.locator('.card.tap:has-text("Dax") .badge.gone').count(), 0);
+  await app.done();
+});

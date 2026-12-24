@@ -41,3 +41,4 @@ pre.out{white-space:pre-wrap;font:15px/1.45 ui-monospace,Menlo,monospace;backgro
 
 .nphoto{position:relative;flex:none}.nphoto .badge{position:absolute;left:4px;bottom:8px;margin:0}
 label.row{display:flex;gap:10px;align-items:center;font-size:16px}
+.badge.gone{background:var(--mute);color:var(--bg)}

@@ -17,7 +17,7 @@ A requirement that isn't built yet is marked `(not built yet)` and must have a `
 - **R7** Quick-insert phrases and people-name shortcuts add text to a note, and both lists can be customised in Settings.
 - **R8** A cat can be flagged for staff; flags show on the shift list and on the Finish screen.
 - **R9** "Sheet view" shows the kennel-paper text in large type: the short version if there is one, otherwise the note.
-- **R10** Other notes (not about one cat) can be added, edited and deleted.
+- **R10** Other notes (not about one cat) can be added, edited and deleted. One left empty is not kept.
 
 ## Cats and scanning
 - **R11** Cats are identified by name; the ACR number is optional. Name and ACR can be edited, and edits show in the report.
@@ -29,7 +29,7 @@ A requirement that isn't built yet is marked `(not built yet)` and must have a `
 
 ## Shifts and roster
 - **R17** A new shift starts with every active cat from the previous shift, in the same order; cats marked gone are not carried over.
-- **R18** A cat can be marked gone (adopted or transferred) or removed from just today's shift ("Not here today").
+- **R18** A cat can be marked gone (adopted or transferred) or removed from just today's shift ("Not here today"). A cat marked gone that stays in the shift (because it has a note) is badged "gone" (or "adopted") on the shift list.
 - **R19** Starting today's shift twice does not create two shifts; an older shift can be reopened from the shift picker.
 - **R20** Cat history shows all earlier notes and photos; cats can be searched by name or ACR; a cat missing from the shift can be added to it.
 
@@ -43,6 +43,7 @@ A requirement that isn't built yet is marked `(not built yet)` and must have a `
 ## Data, privacy and offline
 - **R26** Backup exports cats, shifts, settings and photo thumbnails, and restoring brings them back. The Gemini key is never put in a backup, and restoring keeps the key already on the phone.
 - **R27** After the first load the whole app, including reading kennel sheets, works with no internet.
+- **R42** A newly published version replaces the one installed on the phone (by the next time or two the app is opened with signal), without losing notes or offline use.
 - **R28** No data leaves the phone: the app makes no requests to any other site, except photos of handwritten notes sent to Gemini when the person has switched that on and added their own key (R36).
 - **R29** A storage meter in Settings shows how much space photos use.
 - **R30** Notes and cats stay local to the device and the app code makes it possible to install on the iPhone home screen (web app manifest, icons).
@@ -56,7 +57,7 @@ A requirement that isn't built yet is marked `(not built yet)` and must have a `
 - **R37** "Clear sent photos" also removes the full-size copy of notes photos that have been transcribed, keeping their thumbnails; notes photos still waiting are kept.
 
 ## Adoption visits
-- **R31** An adoption visit can be logged from the shift list: the visitor's details (private), the cats they looked at each with a short reaction, an outcome (just looking, may come back, application started, adopted) and notes for the report. Visits can be edited and deleted.
+- **R31** An adoption visit can be logged from the shift list: the visitor's details (private), the cats they looked at each with a short reaction, an outcome (just looking, may come back, application started, adopted) and notes for the report. Visits can be edited and deleted. One left completely empty is not kept.
 - **R38** A visit becomes one paragraph in the report, in order with the other items, built from the cats viewed, their reactions, the outcome and the notes. The visit screen previews it.
 - **R39** The visitor's name, contact and household notes are private: never in the report, previews or Sheet view, and not in backup files.
 - **R40** Choosing "Adopted" for a cat marks that cat gone and records the adoption date. Changing the outcome, or deleting the visit, brings the cat back.

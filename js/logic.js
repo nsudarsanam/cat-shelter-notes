@@ -27,6 +27,13 @@ export const blockText = (b, cats) => (b.type === 'visit' ? visitText(b, cats) :
 
 export const hasText = (b) =>
   b.type === 'visit' ? !!((b.viewed || []).length || b.outcome || (b.text || '').trim()) : noteText(b).length > 0;
+/** An "Other note" or visit with nothing typed or chosen. Cat blocks are never empty: they are the roster. */
+export function isEmptyBlock(b) {
+  if (b.type === 'cat') return false;
+  const typed = [b.text, b.name, b.contact, b.household].some((t) => (t || '').trim());
+  return !typed && !(b.viewed || []).length && !b.outcome;
+}
+
 export const catBlocks = (s) => s.blocks.filter((b) => b.type === 'cat');
 export const safeName = (s) => s.replace(/[^\w\-]+/g, '_').replace(/^_+|_+$/g, '') || 'cat';
 
