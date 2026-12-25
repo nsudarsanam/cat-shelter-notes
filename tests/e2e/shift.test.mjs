@@ -185,3 +185,20 @@ test('[R46] a note moves a cat to the top without changing the report order; the
   assert.ok(box.y >= 0 && box.y < 80, `search bar scrolled away (${box.y})`);
   await app.done();
 });
+
+test('[R47] a cat marked priority stays so, is badged, and is grouped in the report', async () => {
+  const app = await env.open();
+  await app.seed(roster);
+  await app.openCat('Bento');
+  await app.writeNote('shy');
+  await app.page.click('text=Mark as priority cat');
+  await app.page.waitForSelector('text=tap to remove');
+  assert.equal(await app.report(), '[b]Priority Cats[/b]\n[b]Bento[/b]\nshy');
+  await app.nav('#/');
+  assert.equal(await app.page.locator('.card.tap:has-text("Bento") :text("★ priority")').count(), 1);
+  await app.openCat('Bento');
+  await app.page.click('text=tap to remove');
+  await app.page.waitForSelector('text=Mark as priority cat');
+  assert.equal(await app.report(), '[b]Bento[/b]\nshy');
+  await app.done();
+});

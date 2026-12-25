@@ -1,6 +1,6 @@
 import * as db from './db.js';
 import { h, uid, dateKey, fmtDate, fmtBytes, debounce, toast, copyText, autosize } from './util.js';
-import { normAcr, hasText, noteText, blockText, visitText, OUTCOMES, clearOldVisitorDetails, withoutVisitorDetails, catBlocks, isEmptyBlock, catLabel, reportText, bestPhoto, stripHeader, reportOrder, buildPost as buildPostText, previousNote as previousNoteIn, newShiftCatOrder, planPhotoExport } from './logic.js';
+import { normAcr, hasText, noteText, blockText, visitText, OUTCOMES, clearOldVisitorDetails, withoutVisitorDetails, catBlocks, isEmptyBlock, catLabel, reportText, bestPhoto, stripHeader, reportOrder, sectionOf, buildPost as buildPostText, previousNote as previousNoteIn, newShiftCatOrder, planPhotoExport } from './logic.js';
 import { processImage, ocrCanvas } from './images.js';
 import { readText, parseSheet } from './ocr.js';
 import { transcribe, testKey, polishNotes, DEFAULT_MODEL } from './transcribe.js';
@@ -349,6 +349,7 @@ async function Home() {
           picture(b.catId),
           h('div.grow', {}, h('span.name', {}, nameOf(b)),
             c?.name && c.acr ? h('span.mute', {}, ` · ACR ${c.acr}`) : null,
+            c?.priority ? h('span.badge', {}, '★ priority') : null,
             b.flag ? h('span.badge.flag', {}, 'flag') : null,
             c?.status === 'gone' ? h('span.badge.gone', {}, c.adoptedOn ? 'adopted' : 'gone') : null,
             count.get(b.catId) ? h('span.badge', {}, `📷 ${count.get(b.catId)}`) : null),
@@ -572,6 +573,12 @@ function insertInto(ta, str) {
   ta.focus();
 }
 
+// Stays on the cat from shift to shift; priority cats get their own section in the report.
+const priorityButton = (cat) => h('button', {
+  class: cat.priority ? 'primary' : '',
+  onclick: async () => { cat.priority = !cat.priority; await saveCat(cat); render({ keepScroll: true }); },
+}, cat.priority ? '★ Priority cat (tap to remove)' : '☆ Mark as priority cat');
+
 async function CatPage(blockId) {
   const sh = curShift();
   const b = sh?.blocks.find((x) => x.id === blockId);
@@ -637,6 +644,7 @@ async function CatPage(blockId) {
     note,
     h('div.chips', {}, S.settings.people.map((p) => h('button.chip', { onclick: () => insertInto(note, p) }, p))),
     h('div.chips', {}, S.settings.phrases.map((p) => h('button.chip', { onclick: () => insertInto(note, p.replace(/\.?$/, '.')) }, p))),
+    h('div.btns', {}, priorityButton(cat)),
     h('h2', {}, 'Photos'), photoRow,
     h('div.btns', {}, h('button.primary', { onclick: () => addP(true) }, '📷 Take photo'), h('button', { onclick: () => addP(false) }, 'From library')),
     h('div.btns', {}, h('button', {
@@ -758,7 +766,7 @@ async function ReviewPage() {
   const sh = curShift();
   if (!sh) return h('div.page', {}, top('Finish shift'), h('p', {}, 'No shift yet.'));
   const page = h('div.page', {}, top('Finish shift'));
-  const included = reportOrder(sh.blocks).filter(hasText);
+  const included = reportOrder(sh.blocks, S.cats).filter(hasText);
   const skipped = catBlocks(sh).filter((b) => !hasText(b));
   const photos = (await db.byIndex('photos', 'shiftId', sh.id)).filter((p) => p.kind === 'cat');
   const withFull = photos.filter((p) => p.blob);
@@ -831,8 +839,8 @@ async function ReviewPage() {
     };
     page.append(h('div.card.row', {},
       h('div.grow', {}, h('span.name', {}, b.type === 'cat' ? nameOf(b) : b.type === 'visit' ? 'Adoption visit' : 'Other note'), h('div.preview', {}, blockText(b, S.cats))),
-      h('button.small', { disabled: included[i - 1]?.type !== b.type, onclick: () => move(-1) }, '▲'),
-      h('button.small', { disabled: included[i + 1]?.type !== b.type, onclick: () => move(1) }, '▼')));
+      h('button.small', { disabled: !included[i - 1] || sectionOf(included[i - 1], S.cats) !== sectionOf(b, S.cats), onclick: () => move(-1) }, '▲'),
+      h('button.small', { disabled: !included[i + 1] || sectionOf(included[i + 1], S.cats) !== sectionOf(b, S.cats), onclick: () => move(1) }, '▼')));
   });
 
   page.append(
@@ -884,7 +892,7 @@ async function exportBackup() {
 }
 
 async function exportPhotos(sh, included, photos) {
-  const plan = planPhotoExport(sh, photos, S.cats);
+  const plan = planPhotoExport({ ...sh, blocks: reportOrder(sh.blocks, S.cats) }, photos, S.cats);
   const files = plan.map(({ photo, filename }) => new File([photo.blob], filename, { type: 'image/jpeg' }));
   const sent = plan.map((x) => x.photo);
   try {
@@ -932,6 +940,7 @@ async function CatInfoPage(catId) {
   btns.append(h('button', {
     onclick: async () => { cat.status = cat.status === 'gone' ? 'active' : 'gone'; if (cat.status === 'active') delete cat.adoptedOn; await saveCat(cat); render({ keepScroll: true }); },
   }, cat.status === 'gone' ? 'Mark active' : 'Mark gone'));
+  btns.append(priorityButton(cat));
   page.append(btns);
 
   const photos = (await db.byIndex('photos', 'catId', cat.id)).sort((a, b) => b.createdAt - a.createdAt);

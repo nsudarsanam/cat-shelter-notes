@@ -65,19 +65,24 @@ export const catBlocks = (s) => s.blocks.filter((b) => b.type === 'cat');
 export const safeName = (s) => s.replace(/[^\w\-]+/g, '_').replace(/^_+|_+$/g, '') || 'cat';
 
 /** The report pasted into the portal: "Name - note" paragraphs plus other notes, in order. */
-/** Blocks in the order the report lists them: cats, then adoption visits, then other notes. */
-export function reportOrder(blocks) {
-  return ['cat', 'visit', 'general'].flatMap((type) => blocks.filter((b) => b.type === type));
+/** Which part of the report a block belongs to. */
+export const sectionOf = (b, cats) => (b.type === 'cat' && cats.get(b.catId)?.priority ? 'priority' : b.type);
+
+/** Blocks in the order the report lists them: cats, adoption visits, priority cats, other notes. */
+export function reportOrder(blocks, cats) {
+  return ['cat', 'visit', 'priority', 'general'].flatMap((s) => blocks.filter((b) => sectionOf(b, cats) === s));
 }
 
 /** The post, in the forum's BBCode: a bold name over each note, and bold section headings. */
 export function buildPost(shift, cats) {
   const included = shift.blocks.filter(hasText);
-  const of = (type) => included.filter((b) => b.type === type);
+  const of = (s) => included.filter((b) => sectionOf(b, cats) === s);
+  const entry = (b) => `[b]${catLabel(cats.get(b.catId))}[/b]\n${reportText(b, cats)}`;
   const section = (title, blocks) => (blocks.length ? [`[b]${title}[/b]\n${blocks.map((b) => reportText(b, cats)).join('\n\n')}`] : []);
   return [
-    ...of('cat').map((b) => `[b]${catLabel(cats.get(b.catId))}[/b]\n${reportText(b, cats)}`),
+    ...of('cat').map(entry),
     ...section('Adoptions', of('visit')),
+    ...(of('priority').length ? [`[b]Priority Cats[/b]\n${of('priority').map(entry).join('\n\n')}`] : []),
     ...section('Other', of('general')),
   ].join('\n\n');
 }

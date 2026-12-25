@@ -197,3 +197,9 @@ test('[R45] ordinary notes that mention dates or names are left alone', () => {
     assert.equal(stripHeader(t), t);
   }
 });
+
+test('[R47] [R2] priority cats are grouped after adoptions and before other notes', () => {
+  const two = new Map([['a', { id: 'a', name: 'Pixel', priority: true }], ['b', { id: 'b', name: 'Dax' }]]);
+  const shift = { blocks: [blk('a', 'hissy'), { type: 'general', text: 'Quiet day.' }, { type: 'visit', viewed: [], text: 'x' }, blk('b', 'purred')] };
+  assert.equal(buildPost(shift, two), '[b]Dax[/b]\npurred\n\n[b]Adoptions[/b]\nA PA came in. x\n\n[b]Priority Cats[/b]\n[b]Pixel[/b]\nhissy\n\n[b]Other[/b]\nQuiet day.');
+});
