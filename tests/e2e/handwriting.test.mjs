@@ -351,6 +351,8 @@ test('[R43] bullet points are fleshed out for the report, editable, and the orig
   const sent = JSON.stringify(calls[0].body);
   for (const secret of ['Jane', 'example.com', 'secret dog']) assert.ok(!sent.includes(secret), `${secret} was sent`);
   assert.match(sent, /Never add, guess or embellish/);
+  assert.match(sent, /must not read like a list/);
+  assert.match(sent, /written twice, say it once/);
   assert.equal((await app.dump('shifts'))[0].blocks[0].text, '- ate well\n- played', 'own notes untouched');
 
   await app.page.fill('textarea[data-field="polished"]', 'My edit.');

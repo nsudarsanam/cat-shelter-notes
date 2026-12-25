@@ -102,15 +102,18 @@ export async function testKey({ key, model }) {
 // ---------- fleshing out bullet points for the report ----------
 export function buildPolishRequest(entries) {
   const prompt = [
-    'You help a cat shelter volunteer turn rough notes (often bullet points) into their shift report.',
-    'Rewrite each entry as a short, natural paragraph in the first person, warm and plain.',
-    'Use ONLY facts that are in the notes. Never add, guess or embellish behaviour, health, feelings or events.',
-    'Keep every fact, name, number and time. Keep [?] as it is. If an entry already reads well, barely change it.',
+    'You help a cat shelter volunteer turn rough notes (often bullet points) into their post for the other volunteers.',
+    'Rewrite each entry as a flowing, chatty paragraph in the first person, the way someone would tell a fellow volunteer about their visit.',
+    'It must not read like a list: write full sentences, join related points with words like "and", "while", "so", "after that" or "though", and turn fragments into complete thoughts.',
+    'Flesh out the wording, not the facts. Use ONLY what is in the notes. Never add, guess or embellish behaviour, health, feelings, causes, order of events or outcomes. A very short note stays short.',
+    'Example. Notes: "- ate churu - liked chin scratches - litter changed". Paragraph: "I gave some churu, which got eaten, and found that chin scratches were a hit. I also changed the litter."',
+    'If the same fact is written twice, say it once.',
+    'Keep every fact, name, number and time. Keep [?] as it is.',
     'Do not start a paragraph with the cat label; it is added separately.',
     'Reply with only a JSON array of {"id": string, "text": string}, one per entry, using the same ids.',
     JSON.stringify(entries),
   ].join('\n');
-  return { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2, responseMimeType: 'application/json' } };
+  return { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.5, responseMimeType: 'application/json' } };
 }
 
 /** Map of id -> paragraph, ignoring anything that wasn't asked for. */
