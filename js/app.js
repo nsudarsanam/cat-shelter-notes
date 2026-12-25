@@ -147,28 +147,37 @@ function pickFiles({ capture, multiple }, cb) {
 // ---------- handwriting transcription (optional, Gemini) ----------
 let transcribing = false;
 let transcribeAgain = false; // a photo arrived while another was being read
+let retryAsked = false; // "Transcribe now" was tapped meanwhile
 const notesChanged = () => document.dispatchEvent(new Event('notes-updated'));
 const transcriptionReady = () => !!(S.settings.geminiOn && S.settings.geminiKey);
 
 async function transcribeQueue({ retryFailed = false } = {}) {
   if (!transcriptionReady()) return;
+  retryAsked ||= retryFailed;
   if (transcribing) {
     transcribeAgain = true;
     return;
   }
   transcribing = true;
   try {
-    let retry = retryFailed;
     // Go round again if anything asked while this pass was running, even one that ended offline:
     // the connection may have come back in between. Offline with nothing new asking, it stops.
     do {
       transcribeAgain = false;
+      const retry = retryAsked;
+      retryAsked = false;
       await transcribeWaiting(retry);
-      retry = false;
     } while (transcribeAgain);
   } finally {
     transcribing = false;
   }
+}
+
+// Nothing may hang: opening a photo or waiting for an answer gives up after a while.
+function within(promise) {
+  let timer;
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Took too long')), window.READ_LIMIT_MS || 75_000); });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
 async function transcribeWaiting(retryFailed) {
@@ -176,8 +185,8 @@ async function transcribeWaiting(retryFailed) {
   for (const p of todo) {
     try {
       // Take our own copy before the record is updated (see db.js).
-      p.blob = await db.inMemory(p.blob);
-      p.thumb = await db.inMemory(p.thumb);
+      p.blob = await within(db.inMemory(p.blob));
+      p.thumb = await within(db.inMemory(p.thumb));
       if (!p.blob) throw new Error('no data');
     } catch {
       await db.put('photos', { ...p, blob: null, status: 'failed', error: `This photo can no longer be opened. Delete it and take it again. (version ${VERSION})` });
@@ -188,7 +197,7 @@ async function transcribeWaiting(retryFailed) {
     notesChanged();
     let step = 'sending the photo';
     try {
-      const text = await transcribe({ blob: p.blob, key: S.settings.geminiKey, model: S.settings.geminiModel || DEFAULT_MODEL, today: dateKey() });
+      const text = await within(transcribe({ blob: p.blob, key: S.settings.geminiKey, model: S.settings.geminiModel || DEFAULT_MODEL, today: dateKey() }));
       const sh = S.shifts.find((x) => x.id === p.shiftId);
       const b = sh?.blocks.find((x) => x.type === 'cat' && x.catId === p.catId);
       step = 'saving the text';

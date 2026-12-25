@@ -497,3 +497,37 @@ test('[R45] sheet text read earlier loses its date and name line from the box it
   assert.equal((await app.dump('shifts'))[0].blocks[0].sheetText, 'Cuddled on lap.');
   await app.done();
 });
+
+test('[R34] a read that never finishes gives up, says so, and can be retried', async () => {
+  const app = await env.open();
+  let hang = true;
+  await mockGemini(app, () => (hang ? new Promise(() => {}) : say('Second try worked.')));
+  await app.seed(oneCat({ settings: ON }));
+  await app.openCat('Pixel');
+  await app.page.evaluate(() => (window.READ_LIMIT_MS = 500));
+  await takeNotesPhoto(app);
+  await app.page.waitForSelector('text=Took too long (while sending the photo');
+  hang = false;
+  await app.page.click('text=Transcribe now');
+  await waitSheet(app, 'Second try worked.');
+  await app.done();
+});
+
+test('[R34] "Transcribe now" tapped while another photo is stuck is still carried out', async () => {
+  const app = await env.open();
+  let release;
+  const slow = new Promise((r) => (release = r));
+  await mockGemini(app, async (n) => {
+    if (n === 1) { await slow; return say('first'); }
+    return say('retried');
+  });
+  await app.seed({ ...oneCat({ settings: ON }), photos: [{ id: 'old', catId: 'a', shiftId: 's1', kind: 'notes', status: 'failed' }] });
+  await app.openCat('Pixel');
+  await takeNotesPhoto(app);
+  await app.page.waitForSelector('text=reading…');
+  await app.page.click('text=Transcribe now');
+  release();
+  await waitSheet(app, 'retried');
+  assert.deepEqual((await app.dump('photos')).map((p) => p.status), ['done', 'done']);
+  await app.done();
+});
