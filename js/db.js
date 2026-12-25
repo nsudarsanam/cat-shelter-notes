@@ -37,7 +37,14 @@ function tx(store, mode, fn) {
 
 export const get = (s, k) => tx(s, 'readonly', (st) => st.get(k));
 export const all = (s) => tx(s, 'readonly', (st) => st.getAll());
-export const put = (s, v) => tx(s, 'readwrite', (st) => st.put(v));
+// Safari can lose a stored photo's data when its record is rewritten, so photos are
+// copied into memory before they are read or written back.
+export const inMemory = async (b) => (b ? new Blob([await b.arrayBuffer()], { type: b.type }) : b);
+
+export async function put(s, v) {
+  if (s === 'photos') v = { ...v, blob: await inMemory(v.blob), thumb: await inMemory(v.thumb) };
+  return tx(s, 'readwrite', (st) => st.put(v));
+}
 export const del = (s, k) => tx(s, 'readwrite', (st) => st.delete(k));
 export const byIndex = (s, i, k) => tx(s, 'readonly', (st) => st.index(i).getAll(k));
 export const getMeta = async (key, fallback) => (await get('meta', key))?.value ?? fallback;

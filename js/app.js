@@ -160,8 +160,18 @@ async function transcribeQueue({ retryFailed = false } = {}) {
 
 // Returns false when there is no connection.
 async function transcribeWaiting(retryFailed) {
-  const todo = (await db.all('photos')).filter((p) => p.kind === 'notes' && p.blob && (['waiting', 'reading'].includes(p.status) || (retryFailed && p.status === 'failed')));
+  const todo = (await db.all('photos')).filter((p) => p.kind === 'notes' && (['waiting', 'reading'].includes(p.status) || (retryFailed && p.status === 'failed')));
   for (const p of todo) {
+    try {
+      // Take our own copy before the record is updated (see db.js).
+      p.blob = await db.inMemory(p.blob);
+      p.thumb = await db.inMemory(p.thumb);
+      if (!p.blob) throw new Error('no data');
+    } catch {
+      await db.put('photos', { ...p, blob: null, status: 'failed', error: 'This photo can no longer be opened. Delete it and take it again.' });
+      notesChanged();
+      continue;
+    }
     await db.put('photos', { ...p, status: 'reading', error: '' });
     notesChanged();
     try {

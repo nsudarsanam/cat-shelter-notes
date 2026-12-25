@@ -418,3 +418,61 @@ test('[R44] [R25] the picture survives the automatic clean-up', async () => {
   assert.equal(await app.page.locator('img.avatar').count(), 1);
   await app.done();
 });
+
+// iPhone Safari can throw away a stored photo's data once its record is rewritten: a copy read
+// earlier then fails with "The object can not be found here." Chromium doesn't, so imitate it.
+function imitateSafariPhotoStorage() {
+  const handedOut = new Map(); // photo id -> blobs read from storage
+  const stale = new WeakSet();
+  for (const proto of [IDBObjectStore.prototype, IDBIndex.prototype]) {
+    const getAll = proto.getAll;
+    proto.getAll = function (...args) {
+      const req = getAll.apply(this, args);
+      req.addEventListener('success', () => {
+        for (const r of req.result) if (r.blob) handedOut.set(r.id, [...(handedOut.get(r.id) || []), r.blob]);
+      });
+      return req;
+    };
+  }
+  const put = IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put = function (value, ...rest) {
+    const req = put.call(this, value, ...rest);
+    for (const b of handedOut.get(value.id) || []) stale.add(b);
+    return req;
+  };
+  const gone = () => new DOMException('The object can not be found here.', 'NotFoundError');
+  const asDataURL = FileReader.prototype.readAsDataURL;
+  FileReader.prototype.readAsDataURL = function (b) {
+    if (stale.has(b)) throw gone();
+    return asDataURL.call(this, b);
+  };
+  const buffer = Blob.prototype.arrayBuffer;
+  Blob.prototype.arrayBuffer = function () {
+    return stale.has(this) ? Promise.reject(gone()) : buffer.call(this);
+  };
+}
+
+test('[R34] the photo is still readable on iPhone after its status is updated', async () => {
+  const app = await env.open();
+  await app.ctx.addInitScript(imitateSafariPhotoStorage);
+  const calls = await mockGemini(app, () => say('Read on an iPhone.'));
+  await app.seed(oneCat({ settings: ON }));
+  await app.openCat('Pixel');
+  await takeNotesPhoto(app);
+  await waitSheet(app, 'Read on an iPhone.');
+  assert.ok(calls[0].body.contents[0].parts[1].inline_data.data.length > 1000);
+  const [p] = await app.dump('photos');
+  assert.equal(p.status, 'done');
+  assert.ok(p.blob.size > 0, 'stored photo is intact');
+  await app.done();
+});
+
+test('[R34] a photo whose data is lost asks to be taken again', async () => {
+  const app = await env.open();
+  await mockGemini(app, () => say('never'));
+  await app.seed({ ...oneCat({ settings: ON }), photos: [{ id: 'lost', catId: 'a', shiftId: 's1', kind: 'notes', status: 'failed', noBlob: true }] });
+  await app.openCat('Pixel');
+  await app.page.click('text=Transcribe now');
+  await app.page.waitForSelector('text=take it again');
+  await app.done();
+});
