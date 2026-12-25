@@ -55,6 +55,7 @@ A requirement that isn't built yet is marked `(not built yet)` and must have a `
 - **R35** A cat's note is the "From the sheet" text followed by the "Extra notes" the person types or dictates. The report, previews, history and Sheet view use both, and the Finish screen warns about notes still waiting to be transcribed.
 - **R36** Transcription is off until the person turns it on and adds their own Gemini key in Settings (with a Test key button). The key stays on the phone, is sent only in a request header to Google, and never in a web address. No key is ever stored in the project files or its history (a test scans for Google API keys). The only photos sent are notes photos: never kennel-sheet scans or cat photos.
 - **R37** "Clear sent photos" also removes the full-size copy of notes photos that have been transcribed, keeping their thumbnails; notes photos still waiting are kept.
+- **R45** The date and volunteer name that head a kennel-sheet entry are left out of the transcription and the report.
 - **R43** On the Finish screen, "Flesh out my notes" turns rough bullet points into readable paragraphs with Gemini, using only facts in the notes. The person can edit each one or go back to their own words; their notes are never overwritten, and a paragraph is dropped if the note changes afterwards. Visitors' private details are never sent.
 - **R44** Each cat shows a picture in the lists: the sharpest of its photos, or the one the person picks. Its thumbnail survives the automatic photo clean-up.
 

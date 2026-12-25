@@ -182,3 +182,18 @@ test('[R44] bestPhoto prefers the chosen one, then the sharpest, and ignores not
   assert.equal(bestPhoto([...all], 'a').id, 'a');
   assert.equal(bestPhoto([], null), null);
 });
+
+import { stripHeader, noteText as words } from '../../js/logic.js';
+
+test('[R45] the date and name heading a sheet entry are removed', () => {
+  for (const head of ['3/4 Sam\n', '3/4/26 Sam Lee\n', 'Sam 3/4\n', 'Sam - 3/4:\n', '3/4\n', '3/4 Sam: ', 'Sam 3/4 - ']) {
+    assert.equal(stripHeader(`${head}Played a little.`), 'Played a little.', JSON.stringify(head));
+  }
+  assert.equal(words({ sheetText: '12/24 Sam\nCuddled.', text: 'Swept.' }), 'Cuddled. Swept.');
+});
+
+test('[R45] ordinary notes that mention dates or names are left alone', () => {
+  for (const t of ['Played with Sam on 3/4.', 'Ate 1/2 can of food', '1/2 can eaten', 'Sam played.', '3/4 of dinner gone\nThen slept']) {
+    assert.equal(stripHeader(t), t);
+  }
+});

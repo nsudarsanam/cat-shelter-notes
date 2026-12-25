@@ -1,3 +1,4 @@
+import { stripHeader } from './logic.js';
 // Optional handwriting transcription with the person's own Gemini key.
 // Only photos of handwritten notes are sent, and only when this is switched on in Settings.
 export const DEFAULT_MODEL = 'gemini-flash-latest';
@@ -10,6 +11,7 @@ export function buildPrompt(today) {
     'This is a photo of a paper kennel sheet at a cat shelter. It has several handwritten entries by different volunteers on different dates.',
     `Today's date is ${today}.`,
     'Transcribe ONLY the newest handwritten entry: the one lowest on the page or with the latest date. Ignore every older entry and all printed text.',
+    'Leave out the date and the volunteer’s name that head the entry: give only what they wrote about the cat.',
     'Copy the words exactly as written. Do not summarise, correct or add anything. Join lines that are only wrapping of the same sentence into one paragraph.',
     'Write [?] for a word you cannot read.',
     'Reply with the transcription only, no preface. If there is no handwriting, reply with exactly NONE.',
@@ -30,7 +32,7 @@ export function extractText(json) {
     throw new Error(`Gemini returned no text (${why})`);
   }
   const text = parts.map((p) => p.text || '').join('').trim();
-  return /^NONE\.?$/i.test(text) ? '' : text;
+  return /^NONE\.?$/i.test(text) ? '' : stripHeader(text);
 }
 
 export function describeHttpError(status, body) {

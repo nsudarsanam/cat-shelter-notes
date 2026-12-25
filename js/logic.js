@@ -2,7 +2,19 @@
 
 export const normAcr = (a) => (a || '').toUpperCase().replace(/^ACR/, '').replace(/[^A-Z0-9]/g, '');
 /** A cat's note: the text read from the sheet, then the extra notes typed or dictated. */
-export const noteText = (b) => [b.sheetText, b.text].map((t) => (t || '').trim()).filter(Boolean).join(' ');
+// Kennel-sheet entries start with a date and the writer's name; neither belongs in the report.
+const DATE = String.raw`\d{1,2}[/.]\d{1,2}(?:[/.]\d{2,4})?`;
+const NAME = String.raw`\p{Lu}[\p{L}'’.]*`;
+const WHO = `${NAME}(?: ${NAME})?`;
+const HEADER = [
+  // on its own line: "3/4", "3/4 Sam", "Sam - 3/4"
+  new RegExp(`^(?:${DATE}(?:[ ,:–-]+${WHO})?|${WHO}[ ,:–-]+${DATE})[ ,:–-]*(?:\\n|$)`, 'u'),
+  // in front of the words: "3/4 Sam: played", "Sam 3/4 - played"
+  new RegExp(`^(?:${DATE}[ ,-]+${WHO}|${WHO}[ ,-]+${DATE}) ?[:–-] +`, 'u'),
+];
+export const stripHeader = (text) => HEADER.reduce((t, re) => t.replace(re, ''), (text || '').trim()).trim();
+
+export const noteText = (b) => [stripHeader(b.sheetText), (b.text || '').trim()].filter(Boolean).join(' ');
 
 export const OUTCOMES = { looking: 'Just looking', return: 'May come back', application: 'Application started', adopted: 'Adopted' };
 
