@@ -41,7 +41,7 @@ A requirement that isn't built yet is marked `(not built yet)` and must have a `
 - **R25** "Clear sent photos" removes the full-size copies of sent photos and keeps the thumbnails; photos older than a chosen number of weeks are cleared automatically.
 
 ## Data, privacy and offline
-- **R26** Backup exports cats, shifts, settings and photo thumbnails, and restoring brings them back. The Gemini key is never put in a backup, and restoring keeps the key already on the phone.
+- **R26** Backup exports cats, shifts, settings and photo thumbnails, and restoring brings them back. The Gemini key is never put in a backup, and restoring keeps the key already on the phone. The Finish screen has a "Back up" step showing when the last backup was saved.
 - **R27** After the first load the whole app, including reading kennel sheets, works with no internet.
 - **R42** A newly published version replaces the one installed on the phone (by the next time or two the app is opened with signal), without losing notes or offline use. The app reloads into a new version by itself, and shows its version in Settings and in transcription errors.
 - **R28** No data leaves the phone: the app makes no requests to any other site, except photos of handwritten notes sent to Gemini (and notes the person asks to have fleshed out, R43) when the person has switched that on and added their own key (R36).

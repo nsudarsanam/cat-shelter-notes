@@ -800,7 +800,11 @@ async function ReviewPage() {
     h('h2', {}, 'Step 2 · Send the photos'),
     h('p.mute', {}, 'Choose “Save to Files” in the share sheet, then pick that folder in the portal’s photo uploader. Files are numbered in the same order as the report. They never go to your Photos library.'),
     h('button.primary.full', { disabled: !withFull.length, onclick: () => exportPhotos(sh, included, withFull) }, `Send ${withFull.length} ${withFull.length === 1 ? 'photo' : 'photos'}`),
-    h('h2', {}, 'Step 3 · Clean up'),
+    h('h2', {}, 'Step 3 · Back up'),
+    h('p.mute', {}, 'Your notes live only on this phone. Choose “Drive” in the share sheet to keep a copy in your Google Drive.'),
+    h('button.full', { onclick: async () => { if (await exportBackup()) { toast('Backup saved'); render({ keepScroll: true }); } } }, 'Back up notes'),
+    h('p.mute', {}, lastBackupText()),
+    h('h2', {}, 'Step 4 · Clean up'),
     h('p.mute', {}, 'Removes the full-size copies of photos you already sent. Small thumbnails stay on each cat’s history.'),
     h('button.full', {
       disabled: !clearable.length,
@@ -813,6 +817,28 @@ async function ReviewPage() {
       },
     }, 'Clear sent photos'));
   return page;
+}
+
+const lastBackupText = () =>
+  S.settings.lastBackup ? `Last backup: ${fmtDate(S.settings.lastBackup, { month: 'short', day: 'numeric' })}` : 'Never backed up';
+
+// Returns false if the share sheet was closed without saving.
+async function exportBackup() {
+  const { geminiKey: _omit, ...safeSettings } = S.settings; // the key never goes into a backup
+  const photos = await db.all('photos');
+  const data = { version: 1, exportedAt: new Date().toISOString(), settings: safeSettings, cats: [...S.cats.values()], shifts: withoutVisitorDetails(S.shifts),
+    photos: await Promise.all(photos.map(async (p) => ({ ...p, blob: null, thumb: p.thumb ? await blobToDataURL(p.thumb) : null }))) };
+  const file = new File([JSON.stringify(data)], `catnotes-backup-${dateKey()}.json`, { type: 'application/json' });
+  try {
+    if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
+    else download(file.name, file);
+  } catch (e) {
+    if (e.name === 'AbortError') return false;
+    download(file.name, file);
+  }
+  S.settings.lastBackup = dateKey();
+  await db.setMeta('settings', S.settings);
+  return true;
 }
 
 async function exportPhotos(sh, included, photos) {
@@ -953,20 +979,9 @@ async function SettingsPage() {
       h('div.mute', {}, `Keep-my-data protection: ${persisted}`)),
     h('label', {}, 'Auto-delete full-size photos after this many weeks (0 = never)'), weeks,
     h('h2', {}, 'Backup'),
-    h('p.mute', {}, 'Notes, cats and photo thumbnails. Save the file to Files or iCloud Drive now and then, since the app holds your only copy.'),
+    h('p.mute', {}, 'Notes, cats and photo thumbnails. Save the file to Google Drive after each shift, since the app holds your only copy.'), h('p.mute', {}, lastBackupText()),
     h('div.btns', {},
-      h('button', {
-        onclick: async () => {
-          const { geminiKey: _omit, ...safeSettings } = S.settings; // the key never goes into a backup
-          const data = { version: 1, exportedAt: new Date().toISOString(), settings: safeSettings, cats: [...S.cats.values()], shifts: withoutVisitorDetails(S.shifts),
-            photos: await Promise.all(photos.map(async (p) => ({ ...p, blob: null, thumb: p.thumb ? await blobToDataURL(p.thumb) : null }))) };
-          const file = new File([JSON.stringify(data)], `catnotes-backup-${dateKey()}.json`, { type: 'application/json' });
-          try {
-            if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
-            else download(file.name, file);
-          } catch (e) { if (e.name !== 'AbortError') download(file.name, file); }
-        },
-      }, 'Export backup'),
+      h('button', { onclick: async () => { if (await exportBackup()) toast('Backup saved'); } }, 'Export backup'),
       h('button', {
         onclick: () => {
           const inp = h('input', { type: 'file', accept: 'application/json,.json', style: 'display:none' });

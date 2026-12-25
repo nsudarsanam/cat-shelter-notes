@@ -64,3 +64,20 @@ test('[R29] the storage meter shows how much space photos use', async () => {
   assert.match(await app.page.textContent('.page'), /Photos: [\d.]+ (KB|MB|B) \(1 full-size, 2 total\)/);
   await app.done();
 });
+
+test('[R26] the Finish screen backs up the notes and shows when it was last done', async () => {
+  const app = await env.open();
+  await app.seed({ cats: [{ id: 'a', name: 'Pixel', acr: '', status: 'active' }], shifts: [{ id: 's1', date: '2020-01-01', blocks: [{ catId: 'a', text: 'ok' }] }] });
+  await app.nav('#/review');
+  assert.match(await app.page.textContent('.page'), /Never backed up/);
+  await app.page.evaluate(() => { navigator.share = async () => { throw new DOMException('closed', 'AbortError'); }; });
+  await app.page.click('text=Back up notes');
+  await app.settle();
+  assert.match(await app.page.textContent('.page'), /Never backed up/, 'closing the share sheet is not a backup');
+  await app.page.evaluate(() => { navigator.share = async (d) => { window.__backup = d.files[0]; }; });
+  await app.page.click('text=Back up notes');
+  await app.page.waitForSelector('text=Last backup:');
+  const json = await app.page.evaluate(() => window.__backup.text());
+  assert.equal(JSON.parse(json).cats[0].name, 'Pixel');
+  await app.done();
+});
