@@ -1,8 +1,10 @@
-// Make Element.append ignore null/undefined/false (so optional children don't render as "null").
-const _append = Element.prototype.append;
-Element.prototype.append = function (...kids) {
-  return _append.apply(this, kids.flat(Infinity).filter((k) => k != null && k !== false));
-};
+// Make append and replaceChildren ignore null/undefined/false (so optional children don't render as "null").
+for (const name of ['append', 'replaceChildren']) {
+  const original = Element.prototype[name];
+  Element.prototype[name] = function (...kids) {
+    return original.apply(this, kids.flat(Infinity).filter((k) => k != null && k !== false));
+  };
+}
 
 // DOM helper: h('div.card', {onclick}, child, ...)
 export function h(tag, attrs, ...kids) {

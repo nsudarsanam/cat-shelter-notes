@@ -203,3 +203,17 @@ test('[R41] the number of days is set in Settings', async () => {
   assert.equal(meta.value.clearVisitorDays, 14);
   await app.done();
 });
+
+test('[R31] the visit screen shows no stray "null" or "undefined", whatever the outcome', async () => {
+  const app = await env.open();
+  await app.seed(base([{ catId: 'a', text: 'Pixel note' }]));
+  await newVisit(app);
+  const clean = async () => assert.doesNotMatch(await app.page.textContent('.page'), /null|undefined/);
+  await clean();
+  for (const o of ['looking', 'adopted', 'looking']) {
+    await outcome(app, o);
+    await app.settle();
+    await clean();
+  }
+  await app.done();
+});
