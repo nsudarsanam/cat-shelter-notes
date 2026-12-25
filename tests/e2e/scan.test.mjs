@@ -20,7 +20,7 @@ test('[R11] name and ACR can be edited; ACR is optional; the report uses the new
   const [c] = await app.dump('cats');
   assert.equal(c.name, 'Pixel');
   assert.equal(c.acr, '12345');
-  assert.equal(await app.report(), 'Pixel - hi');
+  assert.equal(await app.report(), '[b]Pixel[/b]\nhi');
 
   // a cat with no ACR is fine
   await app.scanTyped({ name: 'Dax' });
@@ -137,19 +137,19 @@ test('[R11] [R2] a cat with only an ACR number shows as that number in the list 
   await app.page.waitForSelector('textarea');
   await app.writeNote('ate well');
   assert.deepEqual(await app.rosterNames(), ['ACR 1234567']);
-  assert.equal(await app.report(), 'ACR 1234567 - ate well');
+  assert.equal(await app.report(), '[b]ACR 1234567[/b]\nate well');
   // naming it later switches the report to the name; a blank name falls back again
   await app.openCat('ACR 1234567');
   const name = 'input[type=text]:not([placeholder])';
   await app.page.fill(name, 'Miso');
   await app.page.press(name, 'Tab');
   await app.settle();
-  assert.equal(await app.report(), 'Miso - ate well');
+  assert.equal(await app.report(), '[b]Miso[/b]\nate well');
   await app.openCat('Miso');
   await app.page.fill(name, '');
   await app.page.press(name, 'Tab');
   await app.settle();
-  assert.equal(await app.report(), 'ACR 1234567 - ate well');
+  assert.equal(await app.report(), '[b]ACR 1234567[/b]\nate well');
   await app.done();
 });
 

@@ -57,6 +57,6 @@ test('[R35] a cat note is the sheet text followed by the extra notes', () => {
 test('[R35] the report and "last time" use both parts', () => {
   const cats = new Map([['a', { name: 'Pixel' }]]);
   const shift = { date: '2026-01-02', blocks: [{ type: 'cat', catId: 'a', sheetText: 'Brushed him.', text: 'Gave treats.' }] };
-  assert.equal(buildPost(shift, cats), 'Pixel - Brushed him. Gave treats.');
+  assert.equal(buildPost(shift, cats), '[b]Pixel[/b]\nBrushed him. Gave treats.');
   assert.deepEqual(previousNote([shift], { date: '2026-01-09' }, 'a'), { date: '2026-01-02', text: 'Brushed him. Gave treats.' });
 });

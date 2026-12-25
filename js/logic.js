@@ -65,11 +65,21 @@ export const catBlocks = (s) => s.blocks.filter((b) => b.type === 'cat');
 export const safeName = (s) => s.replace(/[^\w\-]+/g, '_').replace(/^_+|_+$/g, '') || 'cat';
 
 /** The report pasted into the portal: "Name - note" paragraphs plus other notes, in order. */
+/** Blocks in the order the report lists them: cats, then adoption visits, then other notes. */
+export function reportOrder(blocks) {
+  return ['cat', 'visit', 'general'].flatMap((type) => blocks.filter((b) => b.type === type));
+}
+
+/** The post, in the forum's BBCode: a bold name over each note, and bold section headings. */
 export function buildPost(shift, cats) {
-  return shift.blocks
-    .filter(hasText)
-    .map((b) => (b.type === 'cat' ? `${catLabel(cats.get(b.catId))} - ${reportText(b, cats)}` : reportText(b, cats)))
-    .join('\n\n');
+  const included = shift.blocks.filter(hasText);
+  const of = (type) => included.filter((b) => b.type === type);
+  const section = (title, blocks) => (blocks.length ? [`[b]${title}[/b]\n${blocks.map((b) => reportText(b, cats)).join('\n\n')}`] : []);
+  return [
+    ...of('cat').map((b) => `[b]${catLabel(cats.get(b.catId))}[/b]\n${reportText(b, cats)}`),
+    ...section('Adoptions', of('visit')),
+    ...section('Other', of('general')),
+  ].join('\n\n');
 }
 
 /** Most recent earlier note for a cat, or null. `shifts` may be in any order. */

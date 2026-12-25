@@ -67,14 +67,13 @@ test('[R38] the visit paragraph is previewed live and sits in the report in orde
   assert.match(await app.page.textContent('.last'), /A PA came in and looked at Dax \(sweet boy\)\. They were just looking\. Left a number\./);
   await app.settle();
   assert.equal(await app.report(),
-    'Pixel - Pixel note\n\nDax - Dax note\n\nA PA came in and looked at Dax (sweet boy). They were just looking. Left a number.');
-  // move the visit above the cat notes
-  await app.page.click('.card.row >> nth=2 >> button:has-text("▲")');
+    '[b]Pixel[/b]\nPixel note\n\n[b]Dax[/b]\nDax note\n\n[b]Adoptions[/b]\nA PA came in and looked at Dax (sweet boy). They were just looking. Left a number.');
+  // cats can be reordered among themselves; the visit stays in its Adoptions section
+  assert.equal(await app.page.locator('.card.row >> nth=2 >> button:has-text("▲")').isDisabled(), true);
   await app.page.click('.card.row >> nth=1 >> button:has-text("▲")');
-  await app.page.waitForTimeout(250);
+  await app.page.waitForFunction(() => document.querySelector('pre.out').textContent.startsWith('[b]Dax[/b]'));
   const reordered = await app.page.textContent('pre.out');
-  assert.ok(reordered.startsWith('A PA came in'), 'visit moved to the top');
-  assert.ok(reordered.indexOf('Pixel - ') < reordered.indexOf('Dax - '), 'cat notes keep their order');
+  assert.ok(reordered.indexOf('[b]Pixel[/b]') < reordered.indexOf('[b]Adoptions[/b]'), 'visit stays after the cats');
   await app.done();
 });
 
@@ -82,7 +81,7 @@ test('[R38] an empty visit is not in the report', async () => {
   const app = await env.open();
   await app.seed(base([{ catId: 'a', text: 'Pixel note' }]));
   await newVisit(app);
-  assert.equal(await app.report(), 'Pixel - Pixel note');
+  assert.equal(await app.report(), '[b]Pixel[/b]\nPixel note');
   await app.done();
 });
 
@@ -151,7 +150,7 @@ test('[R40] an adopted cat that has a note stays in this shift\'s report; deleti
   await app.page.selectOption('select', { label: 'Pixel' }); // two cats viewed, so choose
   await app.settle();
   assert.equal((await app.dump('cats')).find((c) => c.id === 'a').status, 'gone');
-  assert.match(await app.report(), /^Pixel - Said goodbye to Pixel\.\n\nA PA came in and looked at Pixel and Dax\. Pixel was adopted\.$/);
+  assert.match(await app.report(), /^\[b\]Pixel\[\/b\]\nSaid goodbye to Pixel\.\n\n\[b\]Adoptions\[\/b\]\nA PA came in and looked at Pixel and Dax\. Pixel was adopted\.$/);
 
   await app.nav('#/');
   await app.page.click('.card.tap:has-text("Adoption visit")');

@@ -36,7 +36,7 @@ test('[R2] the report is "Name - note" paragraphs with other notes between, skip
       { catId: 'c', text: 'Cage was clean.' },
     ])],
   });
-  assert.equal(await app.report(), 'Pixel - Played with the noodle.\n\nA PA came in looking for kittens.\n\nOlive - Cage was clean.');
+  assert.equal(await app.report(), '[b]Pixel[/b]\nPlayed with the noodle.\n\n[b]Olive[/b]\nCage was clean.\n\n[b]Other[/b]\nA PA came in looking for kittens.');
   await app.done();
 });
 
@@ -46,10 +46,10 @@ test('[R3] the report order can be changed', async () => {
   await app.nav('#/review');
   await app.page.click('.card.row >> nth=0 >> button:has-text("▼")');
   await app.page.waitForTimeout(200);
-  assert.equal(await app.page.textContent('pre.out'), 'Dax - two\n\nPixel - one');
+  assert.equal(await app.page.textContent('pre.out'), '[b]Dax[/b]\ntwo\n\n[b]Pixel[/b]\none');
   await app.page.click('.card.row >> nth=1 >> button:has-text("▲")');
   await app.page.waitForTimeout(200);
-  assert.equal(await app.page.textContent('pre.out'), 'Pixel - one\n\nDax - two');
+  assert.equal(await app.page.textContent('pre.out'), '[b]Pixel[/b]\none\n\n[b]Dax[/b]\ntwo');
   await app.done();
 });
 
@@ -58,7 +58,7 @@ test('[R4] Copy report puts exactly the report on the clipboard and is disabled 
   await app.seed({ cats: [A], shifts: [shift([{ catId: 'a', text: 'Hello there.' }])] });
   await app.nav('#/review');
   await app.page.click('text=Copy report');
-  assert.equal(await app.page.evaluate(() => navigator.clipboard.readText()), 'Pixel - Hello there.');
+  assert.equal(await app.page.evaluate(() => navigator.clipboard.readText()), '[b]Pixel[/b]\nHello there.');
   await app.done();
 
   const empty = await env.open();
@@ -121,7 +121,7 @@ test('[R7] phrases and people shortcuts insert text and can be customised', asyn
   await app.page.click('button.chip:has-text("Sanny")');
   assert.equal(await app.page.inputValue('textarea >> nth=0'), 'Wiggled the feather toy. Sanny');
   await app.settle();
-  assert.equal(await app.report(), 'Pixel - Wiggled the feather toy. Sanny');
+  assert.equal(await app.report(), '[b]Pixel[/b]\nWiggled the feather toy. Sanny');
   await app.done();
 });
 
@@ -149,17 +149,17 @@ test('[R10] other notes can be added, edited and deleted', async () => {
   await app.page.click('button:has-text("+ Note")');
   await app.page.fill('textarea', 'MaryD and I loaded Howl.');
   await app.settle();
-  assert.equal(await app.report(), 'Pixel - cat note\n\nMaryD and I loaded Howl.');
+  assert.equal(await app.report(), '[b]Pixel[/b]\ncat note\n\n[b]Other[/b]\nMaryD and I loaded Howl.');
   await app.nav('#/');
   await app.page.click('.card.tap:has-text("Other note")');
   await app.page.fill('textarea', 'Edited text.');
   await app.settle();
-  assert.equal(await app.report(), 'Pixel - cat note\n\nEdited text.');
+  assert.equal(await app.report(), '[b]Pixel[/b]\ncat note\n\n[b]Other[/b]\nEdited text.');
   await app.nav('#/');
   await app.page.click('.card.tap:has-text("Other note")');
   await app.page.click('text=Delete note');
   await app.page.waitForSelector('input[type=search]'); // back on the shift list
-  assert.equal(await app.report(), 'Pixel - cat note');
+  assert.equal(await app.report(), '[b]Pixel[/b]\ncat note');
   await app.done();
 });
 

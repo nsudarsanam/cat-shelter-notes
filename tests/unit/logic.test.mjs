@@ -14,7 +14,7 @@ test('[R11] normAcr strips the ACR prefix, spaces and punctuation', () => {
   assert.equal(normAcr(undefined), '');
 });
 
-test('[R2] buildPost formats "Name - note" paragraphs in order and skips empty blocks', () => {
+test('[R2] buildPost writes bold names over notes, then headed sections, and skips empty blocks', () => {
   const shift = {
     blocks: [
       blk('a', '  Played with the noodle.  '),
@@ -25,7 +25,7 @@ test('[R2] buildPost formats "Name - note" paragraphs in order and skips empty b
   };
   assert.equal(
     buildPost(shift, cats),
-    'Pixel - Played with the noodle.\n\nA PA came in looking for kittens.\n\nOlive - Cage was clean.',
+    '[b]Pixel[/b]\nPlayed with the noodle.\n\n[b]Olive[/b]\nCage was clean.\n\n[b]Other[/b]\nA PA came in looking for kittens.',
   );
 });
 
@@ -76,7 +76,7 @@ test('[R24] safeName makes file-friendly names', () => {
 
 test('[R2] buildPost uses the cat\'s current name and keeps line breaks inside a note', () => {
   const shift = { blocks: [blk('a', 'Line one.\nLine two.')] };
-  assert.equal(buildPost(shift, new Map([cat('a', 'Pixel the Great')])), 'Pixel the Great - Line one.\nLine two.');
+  assert.equal(buildPost(shift, new Map([cat('a', 'Pixel the Great')])), '[b]Pixel the Great[/b]\nLine one.\nLine two.');
 });
 
 test('[R17] newShiftCatOrder with no previous shift lists active cats by name', () => {
@@ -112,7 +112,7 @@ test('[R38] visitText covers each outcome and a visit with no cats', () => {
 
 test('[R38] a visit is part of the report in order, and an empty visit is left out', () => {
   const shift = { blocks: [blk('a', 'Pixel note'), { type: 'visit', viewed: [{ catId: 'b' }], outcome: 'looking' }, { type: 'visit', viewed: [] }] };
-  assert.equal(buildPost(shift, cats), 'Pixel - Pixel note\n\nA PA came in and looked at Dax. They were just looking.');
+  assert.equal(buildPost(shift, cats), '[b]Pixel[/b]\nPixel note\n\n[b]Adoptions[/b]\nA PA came in and looked at Dax. They were just looking.');
   assert.equal(hasTextL({ type: 'visit', viewed: [] }), false);
   assert.equal(hasTextL({ type: 'visit', viewed: [], outcome: 'return' }), true);
   assert.equal(blockText({ type: 'visit', viewed: [], text: 'x' }, cats), 'A PA came in. x');
@@ -159,7 +159,7 @@ import { parsePolish } from '../../js/transcribe.js';
 test('[R11] [R2] [R24] a nameless cat is called by its ACR number, including in photo file names', () => {
   const only = new Map([['x', { id: 'x', name: '', acr: '123' }]]);
   assert.equal(catLabel(only.get('x')), 'ACR 123');
-  assert.equal(buildPost({ blocks: [blk('x', 'fine')] }, only), 'ACR 123 - fine');
+  assert.equal(buildPost({ blocks: [blk('x', 'fine')] }, only), '[b]ACR 123[/b]\nfine');
   assert.equal(planPhotoExport({ blocks: [blk('x', 'fine')] }, [{ catId: 'x', createdAt: 1 }], only)[0].filename, '01_ACR_123.jpg');
 });
 

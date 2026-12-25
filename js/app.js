@@ -1,6 +1,6 @@
 import * as db from './db.js';
 import { h, uid, dateKey, fmtDate, fmtBytes, debounce, toast, copyText, autosize } from './util.js';
-import { normAcr, hasText, noteText, blockText, visitText, OUTCOMES, clearOldVisitorDetails, withoutVisitorDetails, catBlocks, isEmptyBlock, catLabel, reportText, bestPhoto, stripHeader, buildPost as buildPostText, previousNote as previousNoteIn, newShiftCatOrder, planPhotoExport } from './logic.js';
+import { normAcr, hasText, noteText, blockText, visitText, OUTCOMES, clearOldVisitorDetails, withoutVisitorDetails, catBlocks, isEmptyBlock, catLabel, reportText, bestPhoto, stripHeader, reportOrder, buildPost as buildPostText, previousNote as previousNoteIn, newShiftCatOrder, planPhotoExport } from './logic.js';
 import { processImage, ocrCanvas } from './images.js';
 import { readText, parseSheet } from './ocr.js';
 import { transcribe, testKey, polishNotes, DEFAULT_MODEL } from './transcribe.js';
@@ -758,7 +758,7 @@ async function ReviewPage() {
   const sh = curShift();
   if (!sh) return h('div.page', {}, top('Finish shift'), h('p', {}, 'No shift yet.'));
   const page = h('div.page', {}, top('Finish shift'));
-  const included = sh.blocks.filter(hasText);
+  const included = reportOrder(sh.blocks).filter(hasText);
   const skipped = catBlocks(sh).filter((b) => !hasText(b));
   const photos = (await db.byIndex('photos', 'shiftId', sh.id)).filter((p) => p.kind === 'cat');
   const withFull = photos.filter((p) => p.blob);
@@ -831,8 +831,8 @@ async function ReviewPage() {
     };
     page.append(h('div.card.row', {},
       h('div.grow', {}, h('span.name', {}, b.type === 'cat' ? nameOf(b) : b.type === 'visit' ? 'Adoption visit' : 'Other note'), h('div.preview', {}, blockText(b, S.cats))),
-      h('button.small', { disabled: i === 0, onclick: () => move(-1) }, '▲'),
-      h('button.small', { disabled: i === included.length - 1, onclick: () => move(1) }, '▼')));
+      h('button.small', { disabled: included[i - 1]?.type !== b.type, onclick: () => move(-1) }, '▲'),
+      h('button.small', { disabled: included[i + 1]?.type !== b.type, onclick: () => move(1) }, '▼')));
   });
 
   page.append(

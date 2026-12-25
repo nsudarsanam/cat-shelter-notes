@@ -9,7 +9,7 @@ A requirement that isn't built yet is marked `(not built yet)` and must have a `
 
 ## Notes and report
 - **R1** Each cat has its own note box. Notes save automatically and survive closing/reloading the app.
-- **R2** The shift report is `Name - note` paragraphs (`ACR 123 - note` for a cat with no name) separated by blank lines, with other (general) notes in between. Cats with no note are left out.
+- **R2** The shift report uses the forum's BBCode, like other volunteers' posts: each cat's name in bold (`[b]Pixel[/b]`, or `[b]ACR 123[/b]` with no name) with the note on the next line, then an **Adoptions** section for visits and an **Other** section for general notes, with a blank line between entries. Cats with no note are left out.
 - **R3** The order of items in the report can be changed, and exported photos follow the same order.
 - **R4** "Copy report" puts exactly the report text on the clipboard; it is disabled when there is nothing to copy.
 - **R5** The cat's note from the most recent earlier shift is shown above the note box.

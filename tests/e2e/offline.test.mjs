@@ -21,7 +21,7 @@ test('[R27] once loaded, the whole app works offline, including reading a kennel
   await app.writeNote('Written with no signal.');
   await app.chooseFile('text=Take photo', await app.image(['cat']));
   await app.page.waitForSelector('.photos img');
-  assert.equal(await app.report(), 'Pixel - Written with no signal.');
+  assert.equal(await app.report(), '[b]Pixel[/b]\nWritten with no signal.');
   await app.done();
 });
 

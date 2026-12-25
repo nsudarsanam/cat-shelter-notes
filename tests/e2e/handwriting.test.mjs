@@ -84,7 +84,7 @@ test('[R33] the notes photo is read by Gemini and the newest entry lands in the 
   // the text can be edited and is saved
   await app.page.fill(SHEET, 'Corrected text.');
   await app.settle();
-  assert.equal(await app.report(), 'Pixel - Corrected text.');
+  assert.equal(await app.report(), '[b]Pixel[/b]\nCorrected text.');
   await app.done();
 });
 
@@ -121,7 +121,7 @@ test('[R34] with no connection the photo waits and is read when the connection r
   online = true;
   await app.page.evaluate(() => window.dispatchEvent(new Event('online')));
   await app.page.waitForFunction(() => !document.body.textContent.includes('not transcribed yet'));
-  assert.equal(await app.report(), 'Pixel - Read after reconnecting.');
+  assert.equal(await app.report(), '[b]Pixel[/b]\nRead after reconnecting.');
   assert.equal((await app.dump('photos'))[0].status, 'done');
   await app.done();
 });
@@ -148,7 +148,7 @@ test('[R35] the note is the sheet text plus the extra notes, everywhere it is sh
     cats: [A, cat('b', 'Dax')],
     shifts: [{ id: 's1', date: day(1), blocks: [{ catId: 'a', sheetText: 'Brushed him.', text: 'Also gave treats.' }, { catId: 'b', sheetText: 'Only from the sheet.' }] }],
   });
-  assert.equal(await app.report(), 'Pixel - Brushed him. Also gave treats.\n\nDax - Only from the sheet.');
+  assert.equal(await app.report(), '[b]Pixel[/b]\nBrushed him. Also gave treats.\n\n[b]Dax[/b]\nOnly from the sheet.');
   await app.nav('#/');
   assert.match(await app.page.textContent('.page'), /2 of 2 cats have notes/);
   assert.match(await app.page.textContent('.card.tap:has-text("Pixel")'), /Brushed him\. Also gave treats\./);
@@ -167,7 +167,7 @@ test('[R35] typing extra notes after the sheet text keeps both', async () => {
   await waitSheet(app, 'From the paper.');
   await app.page.fill(EXTRA, 'Added later on my phone.');
   await app.settle();
-  assert.equal(await app.report(), 'Pixel - From the paper. Added later on my phone.');
+  assert.equal(await app.report(), '[b]Pixel[/b]\nFrom the paper. Added later on my phone.');
   await app.done();
 });
 
@@ -347,7 +347,7 @@ test('[R43] bullet points are fleshed out for the report, editable, and the orig
   await app.nav('#/review');
   await app.page.click('button:has-text("Flesh out my notes")');
   await app.page.waitForSelector('textarea[data-field="polished"]');
-  assert.match(await app.page.textContent('pre.out'), /^Pixel - Pixel ate well and we played\.\n\nA PA came in/);
+  assert.match(await app.page.textContent('pre.out'), /^\[b\]Pixel\[\/b\]\nPixel ate well and we played\.\n\n\[b\]Adoptions\[\/b\]\nA PA came in/);
   const sent = JSON.stringify(calls[0].body);
   for (const secret of ['Jane', 'example.com', 'secret dog']) assert.ok(!sent.includes(secret), `${secret} was sent`);
   assert.match(sent, /Never add, guess or embellish/);
@@ -356,10 +356,10 @@ test('[R43] bullet points are fleshed out for the report, editable, and the orig
   await app.page.fill('textarea[data-field="polished"]', 'My edit.');
   await app.settle();
   await app.page.click('text=Copy report');
-  assert.match(await app.page.evaluate(() => navigator.clipboard.readText()), /^Pixel - My edit\./);
+  assert.match(await app.page.evaluate(() => navigator.clipboard.readText()), /^\[b\]Pixel\[\/b\]\nMy edit\./);
 
   await app.page.click('text=Use my own words instead');
-  await app.page.waitForFunction(() => document.querySelector('pre.out').textContent.startsWith('Pixel - - ate well'));
+  await app.page.waitForFunction(() => document.querySelector('pre.out').textContent.startsWith('[b]Pixel[/b]\n- ate well'));
   await app.done();
 });
 
@@ -372,7 +372,7 @@ test('[R43] changing a note drops the old fleshed-out version', async () => {
   await app.page.waitForSelector('textarea[data-field="polished"]');
   await app.openCat('Pixel');
   await app.writeNote('- hissed today');
-  assert.match(await app.report(), /^Pixel - - hissed today/);
+  assert.match(await app.report(), /^\[b\]Pixel\[\/b\]\n- hissed today/);
   await app.done();
 });
 

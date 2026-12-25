@@ -34,7 +34,7 @@ test('[R26] a backup can be exported, the data wiped, and then restored', async 
   await app.chooseFile('text=Restore backup', { name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(json) });
   await app.page.waitForSelector('text=Restored');
   assert.equal((await app.dump('cats')).length, 2);
-  assert.equal(await app.report(), 'Pixel - Pixel note\n\nDax - Dax note');
+  assert.equal(await app.report(), '[b]Pixel[/b]\nPixel note\n\n[b]Dax[/b]\nDax note');
   const photos = await app.dump('photos');
   assert.equal(photos.length, 1);
   assert.ok(photos[0].thumb.w > 0);
