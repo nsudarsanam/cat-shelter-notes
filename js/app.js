@@ -195,9 +195,10 @@ async function transcribeWaiting(retryFailed) {
     }
     await db.put('photos', { ...p, status: 'reading', error: '' });
     notesChanged();
-    let step = 'sending the photo';
+    let step = 'starting';
+    const where = () => `(while ${step}, ${Math.round(p.blob.size / 1024)} KB photo, version ${VERSION})`;
     try {
-      const text = await within(transcribe({ blob: p.blob, key: S.settings.geminiKey, model: S.settings.geminiModel || DEFAULT_MODEL, today: dateKey() }));
+      const text = await within(transcribe({ blob: p.blob, key: S.settings.geminiKey, model: S.settings.geminiModel || DEFAULT_MODEL, today: dateKey(), onStep: (s) => { step = s; } }));
       const sh = S.shifts.find((x) => x.id === p.shiftId);
       const b = sh?.blocks.find((x) => x.type === 'cat' && x.catId === p.catId);
       step = 'saving the text';
@@ -208,11 +209,11 @@ async function transcribeWaiting(retryFailed) {
       await db.put('photos', { ...p, status: 'done', error: text ? '' : 'No handwriting found in this photo.' });
     } catch (e) {
       if (e.offline) {
-        await db.put('photos', { ...p, status: 'waiting', error: 'No connection. It will be read when you are back online.' });
+        await db.put('photos', { ...p, status: 'waiting', error: e.slow ? `${e.message}. It will be tried again. ${where()}` : 'No connection. It will be read when you are back online.' });
         notesChanged();
         return;
       }
-      await db.put('photos', { ...p, status: 'failed', error: `${e.message} (while ${step}, version ${VERSION})` });
+      await db.put('photos', { ...p, status: 'failed', error: `${e.message} ${where()}` });
     }
     notesChanged();
   }
@@ -244,7 +245,10 @@ async function catPictures() {
   for (const p of await db.all('photos')) byCat.set(p.catId, [...(byCat.get(p.catId) || []), p]);
   return (catId) => {
     const p = bestPhoto(byCat.get(catId) || [], S.cats.get(catId)?.photoId);
-    return p ? h('img.avatar', { src: objURL(p.thumb), alt: '' }) : null;
+    return p ? h('img.avatar', {
+      src: objURL(p.thumb), alt: '',
+      onclick: (e) => { e.stopPropagation(); viewPhoto(p, () => render({ keepScroll: true })); },
+    }) : null;
   };
 }
 

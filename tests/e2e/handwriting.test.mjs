@@ -481,7 +481,7 @@ test('[R42] the version is shown in Settings and on a failed transcription, with
   await app.seed(oneCat({ settings: ON }));
   await app.openCat('Pixel');
   await takeNotesPhoto(app);
-  await app.page.waitForSelector('text=(while sending the photo, version dev)');
+  await app.page.waitForSelector('text=(while receiving the answer, ');
   await app.nav('#/settings');
   assert.match(await app.page.textContent('.page'), /App version: dev/);
   await app.done();
@@ -504,7 +504,7 @@ test('[R34] a read that never finishes gives up, says so, and can be retried', a
   await app.openCat('Pixel');
   await app.page.evaluate(() => (window.READ_LIMIT_MS = 500));
   await takeNotesPhoto(app);
-  await app.page.waitForSelector('text=Took too long (while sending the photo');
+  await app.page.waitForSelector('text=Took too long (while waiting for Gemini');
   hang = false;
   await app.page.click('text=Transcribe now');
   await waitSheet(app, 'Second try worked.');
@@ -527,5 +527,24 @@ test('[R34] "Transcribe now" tapped while another photo is stuck is still carrie
   release();
   await waitSheet(app, 'retried');
   assert.deepEqual((await app.dump('photos')).map((p) => p.status), ['done', 'done']);
+  await app.done();
+});
+
+test('[R44] tapping a notes photo or a list picture shows it larger', async () => {
+  const app = await env.open();
+  await mockGemini(app, () => say('words'));
+  await app.seed(oneCat({ settings: ON }));
+  await app.openCat('Pixel');
+  await takeNotesPhoto(app);
+  await waitSheet(app, 'words');
+  await app.page.click('.nphoto img');
+  await app.page.waitForSelector('.overlay img');
+  await app.page.click('.overlay >> text=Close');
+  await app.chooseFile('text=Take photo', await app.image(['CAT']));
+  await app.page.waitForSelector('.photos:not(:has(.nphoto)) img');
+  await app.nav('#/');
+  await app.page.click('img.avatar');
+  await app.page.waitForSelector('.overlay img');
+  assert.match(app.page.url(), /#\/$/, 'the list did not open the cat');
   await app.done();
 });

@@ -43,39 +43,46 @@ export function describeHttpError(status, body) {
   return `Gemini had a problem (${status}). Try again later.`;
 }
 
-const toBase64 = (blob) =>
-  new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result).split(',')[1]);
-    r.onerror = () => reject(r.error);
-    r.readAsDataURL(blob);
-  });
+// Read through arrayBuffer rather than FileReader, which can stall on iPhone.
+async function toBase64(blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
 
-async function call({ key, model, body }) {
-  let res;
+async function call({ key, model, body, onStep = () => {} }) {
+  let res, json;
   const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), 60_000); // never leave a note stuck on "reading"
+  const timer = setTimeout(() => stop.abort(), 60_000); // covers the answer too
   try {
+    onStep('waiting for Gemini');
     res = await fetch(endpoint(model), {
       signal: stop.signal,
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, // key in a header, never in the URL
       body: JSON.stringify(body),
     });
+    onStep('receiving the answer');
+    json = await res.json().catch((err) => {
+      if (stop.signal.aborted) throw err;
+      return null;
+    });
   } catch {
-    const e = new Error('No connection');
+    const e = new Error(stop.signal.aborted ? 'Gemini did not answer in time' : 'No connection');
     e.offline = true;
+    e.slow = stop.signal.aborted;
     throw e;
   } finally {
     clearTimeout(timer);
   }
-  const json = await res.json().catch(() => null);
   if (!res.ok) throw new Error(describeHttpError(res.status, json));
   return json;
 }
 
-export async function transcribe({ blob, key, model, today }) {
-  const json = await call({ key, model, body: buildRequest(await toBase64(blob), today) });
+export async function transcribe({ blob, key, model, today, onStep = () => {} }) {
+  onStep('preparing the photo');
+  const json = await call({ key, model, onStep, body: buildRequest(await toBase64(blob), today) });
   return extractText(json);
 }
 

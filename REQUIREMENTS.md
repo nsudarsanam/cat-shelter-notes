@@ -57,7 +57,7 @@ A requirement that isn't built yet is marked `(not built yet)` and must have a `
 - **R37** "Clear sent photos" also removes the full-size copy of notes photos that have been transcribed, keeping their thumbnails; notes photos still waiting are kept.
 - **R45** The date and volunteer name that head a kennel-sheet entry are left out of the transcription and the report.
 - **R43** On the Finish screen, "Flesh out my notes" turns rough bullet points into readable paragraphs with Gemini, using only facts in the notes. The person can edit each one or go back to their own words; their notes are never overwritten, and a paragraph is dropped if the note changes afterwards. Visitors' private details are never sent.
-- **R44** Each cat shows a picture in the lists: the sharpest of its photos, or the one the person picks. Its thumbnail survives the automatic photo clean-up.
+- **R44** Each cat shows a picture in the lists: the sharpest of its photos, or the one the person picks. Its thumbnail survives the automatic photo clean-up. Tapping any small photo (in a list or on a cat’s page) shows it larger.
 
 ## Adoption visits
 - **R31** An adoption visit can be logged from the shift list: the visitor's details (private), the cats they looked at each with a short reaction, an outcome (just looking, may come back, application started, adopted) and notes for the report. Visits can be edited and deleted. One left completely empty is not kept.
