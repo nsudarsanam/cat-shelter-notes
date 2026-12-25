@@ -548,3 +548,15 @@ test('[R44] tapping a notes photo or a list picture shows it larger', async () =
   assert.match(app.page.url(), /#\/$/, 'the list did not open the cat');
   await app.done();
 });
+
+test('[R34] the read asks for little reasoning, and drops that setting if the model refuses it', async () => {
+  const app = await env.open();
+  const calls = await mockGemini(app, (n) => (n === 1 ? { status: 400, json: { error: { message: 'Thinking level is not supported for this model.' } } } : say('Read anyway.')));
+  await app.seed(oneCat({ settings: ON }));
+  await app.openCat('Pixel');
+  await takeNotesPhoto(app);
+  await waitSheet(app, 'Read anyway.');
+  assert.equal(calls[0].body.generationConfig.thinkingConfig.thinkingLevel, 'low');
+  assert.equal(calls[1].body.generationConfig?.thinkingConfig, undefined);
+  await app.done();
+});

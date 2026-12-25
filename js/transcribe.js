@@ -54,7 +54,7 @@ async function toBase64(blob) {
 async function call({ key, model, body, onStep = () => {} }) {
   let res, json;
   const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), 60_000); // covers the answer too
+  const timer = setTimeout(() => stop.abort(), 150_000); // covers the upload and the whole answer
   try {
     onStep('waiting for Gemini');
     res = await fetch(endpoint(model), {
@@ -82,7 +82,16 @@ async function call({ key, model, body, onStep = () => {} }) {
 
 export async function transcribe({ blob, key, model, today, onStep = () => {} }) {
   onStep('preparing the photo');
-  const json = await call({ key, model, onStep, body: buildRequest(await toBase64(blob), today) });
+  const body = buildRequest(await toBase64(blob), today);
+  // Copying out handwriting needs little reasoning, and reasoning is what makes the answer slow.
+  const quick = { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: { thinkingLevel: 'low' } } };
+  let json;
+  try {
+    json = await call({ key, model, onStep, body: quick });
+  } catch (e) {
+    if (!/thinking/i.test(e.message)) throw e;
+    json = await call({ key, model, onStep, body }); // a model that doesn't take that setting
+  }
   return extractText(json);
 }
 

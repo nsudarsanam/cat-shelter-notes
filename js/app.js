@@ -176,7 +176,7 @@ async function transcribeQueue({ retryFailed = false } = {}) {
 // Nothing may hang: opening a photo or waiting for an answer gives up after a while.
 function within(promise) {
   let timer;
-  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Took too long')), window.READ_LIMIT_MS || 75_000); });
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Took too long')), window.READ_LIMIT_MS || 170_000); });
   return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
