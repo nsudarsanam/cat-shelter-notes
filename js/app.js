@@ -148,6 +148,8 @@ function pickFiles({ capture, multiple }, cb) {
 let transcribing = false;
 let transcribeAgain = false; // a photo arrived while another was being read
 let retryAsked = false; // "Transcribe now" was tapped meanwhile
+const queued = new Set(); // photos whose turn comes after the one being read
+const toRead = (p, retryFailed) => p.kind === 'notes' && (['waiting', 'reading'].includes(p.status) || (retryFailed && p.status === 'failed'));
 const notesChanged = () => document.dispatchEvent(new Event('notes-updated'));
 const transcriptionReady = () => !!(S.settings.geminiOn && S.settings.geminiKey);
 
@@ -156,6 +158,10 @@ async function transcribeQueue({ retryFailed = false } = {}) {
   retryAsked ||= retryFailed;
   if (transcribing) {
     transcribeAgain = true;
+    const behind = (await db.all('photos')).filter((p) => toRead(p, retryFailed) && p.status !== 'reading');
+    if (!transcribing) return;
+    for (const p of behind) queued.add(p.id);
+    notesChanged();
     return;
   }
   transcribing = true;
@@ -170,6 +176,8 @@ async function transcribeQueue({ retryFailed = false } = {}) {
     } while (transcribeAgain);
   } finally {
     transcribing = false;
+    queued.clear();
+    notesChanged();
   }
 }
 
@@ -181,8 +189,10 @@ function within(promise) {
 }
 
 async function transcribeWaiting(retryFailed) {
-  const todo = (await db.all('photos')).filter((p) => p.kind === 'notes' && (['waiting', 'reading'].includes(p.status) || (retryFailed && p.status === 'failed')));
+  const todo = (await db.all('photos')).filter((p) => toRead(p, retryFailed));
+  for (const p of todo) queued.add(p.id);
   for (const p of todo) {
+    queued.delete(p.id);
     try {
       // Take our own copy before the record is updated (see db.js).
       p.blob = await within(db.inMemory(p.blob));
@@ -574,12 +584,12 @@ async function CatPage(blockId) {
     h('div.btns', {}, h('button.primary', { onclick: () => addNotesPhoto() }, '✍️ Photo of my notes')),
     notesPhotos.length ? h('div.photos', {}, notesPhotos.map((p) => h('div.nphoto', {},
       h('img', { src: objURL(p.thumb), onclick: () => viewPhoto(p, () => render({ keepScroll: true })) }),
-      h('span.badge', { class: p.status === 'failed' ? 'badge flag' : p.status === 'done' ? 'badge done' : 'badge' },
-        { waiting: 'waiting', reading: 'reading…', done: '✓ read', failed: 'failed' }[p.status] || p.status)))) : null,
-    ...notesPhotos.filter((p) => p.error).map((p) => h('div.mute', {}, p.error)),
+      h('span.badge', { class: queued.has(p.id) ? 'badge' : p.status === 'failed' ? 'badge flag' : p.status === 'done' ? 'badge done' : 'badge' },
+        queued.has(p.id) ? 'queued' : { waiting: 'waiting', reading: 'reading…', done: '✓ read', failed: 'failed' }[p.status] || p.status)))) : null,
+    ...notesPhotos.filter((p) => p.error && !queued.has(p.id)).map((p) => h('div.mute', {}, p.error)),
     notesPhotos.length && !transcriptionReady() ? h('div.banner', {}, 'Reading handwriting is off. Turn it on in Settings (Handwriting) to have these photos turned into text.') : null,
     notesPhotos.some((p) => ['waiting', 'failed'].includes(p.status)) && transcriptionReady()
-      ? h('button.small', { onclick: () => { toast('Reading…'); transcribeQueue({ retryFailed: true }); } }, 'Transcribe now') : null,
+      ? h('button.small', { onclick: () => { toast(transcribing ? 'Queued' : 'Reading…'); transcribeQueue({ retryFailed: true }); } }, 'Transcribe now') : null,
     showSheet ? h('label', {}, 'From the sheet') : null, sheetText,
     showSheet ? h('label', {}, 'Extra notes') : null,
     note,

@@ -560,3 +560,21 @@ test('[R34] the read asks for little reasoning, and drops that setting if the mo
   assert.equal(calls[1].body.generationConfig?.thinkingConfig, undefined);
   await app.done();
 });
+
+test('[R34] a photo waiting its turn behind another says queued', async () => {
+  const app = await env.open();
+  let release;
+  const slow = new Promise((r) => (release = r));
+  await mockGemini(app, async (n) => { if (n === 1) await slow; return say(`entry ${n}`); });
+  await app.seed({ ...oneCat({ settings: ON }), photos: [{ id: 'old', catId: 'a', shiftId: 's1', kind: 'notes', status: 'failed', error: 'Took too long' }] });
+  await app.openCat('Pixel');
+  await takeNotesPhoto(app);
+  await app.page.waitForSelector('.badge:text("reading…")');
+  await app.page.click('text=Transcribe now');
+  await app.page.waitForSelector('.badge:text("queued")');
+  assert.equal(await app.page.locator('text=Took too long').count(), 0, 'old error hidden while queued');
+  release();
+  await waitSheet(app, 'entry 2');
+  assert.equal(await app.page.locator('.badge:text("queued")').count(), 0);
+  await app.done();
+});
