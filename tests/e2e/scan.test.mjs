@@ -133,7 +133,7 @@ test('[R11] [R2] a cat with only an ACR number shows as that number in the list 
   await app.seed({ shifts: [empty()] });
   await app.nav('#/');
   app.answers.push('', '1234567');
-  await app.page.click('button:has-text("+ Cat")');
+  await app.addByHand();
   await app.page.waitForSelector('textarea');
   await app.writeNote('ate well');
   assert.deepEqual(await app.rosterNames(), ['ACR 1234567']);
@@ -175,11 +175,11 @@ test('[R16] cats can be added by hand, and the same name is not added twice', as
   await app.seed({ shifts: [empty()] });
   await app.nav('#/');
   app.answers.push('Dax', '555');
-  await app.page.click('button:has-text("+ Cat")');
+  await app.addByHand();
   await app.page.waitForSelector('textarea');
   await app.nav('#/');
   app.answers.push('dax', '');
-  await app.page.click('button:has-text("+ Cat")');
+  await app.addByHand();
   await app.page.waitForSelector('textarea');
   const cats = await app.dump('cats');
   assert.equal(cats.length, 1);

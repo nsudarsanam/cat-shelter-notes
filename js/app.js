@@ -94,8 +94,9 @@ async function addToShift(shift, cat) {
   if (!b) {
     b = { id: uid(), type: 'cat', catId: cat.id, text: '', flag: false };
     shift.blocks.push(b);
-    await saveShift(shift);
   }
+  b.seen = true; // picked by hand or scanned: it belongs under "Seen today"
+  await saveShift(shift);
   return b;
 }
 
@@ -304,12 +305,14 @@ async function Home() {
     );
     return page;
   }
-  page.append(top(fmtDate(sh.date)));
+  const title = top(fmtDate(sh.date) + (S.shifts.length > 1 ? ' ▾' : ''));
   if (S.shifts.length > 1) {
-    const sel = h('select', { onchange: async () => { S.curId = sel.value; await db.setMeta('cur', S.curId); render(); } },
+    const sel = h('select', { 'aria-label': 'Choose a shift', onchange: async () => { S.curId = sel.value; await db.setMeta('cur', S.curId); render(); } },
       S.shifts.map((s) => h('option', { value: s.id, selected: s.id === sh.id }, fmtDate(s.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }))));
-    page.append(sel);
+    title.classList.add('datepick');
+    title.append(sel);
   }
+  page.append(title);
   if (sh.date !== dateKey()) {
     page.append(h('div.banner', {},
       h('div', {}, `This shift is from ${fmtDate(sh.date)}.`),
@@ -320,21 +323,28 @@ async function Home() {
   const photos = await db.byIndex('photos', 'shiftId', sh.id);
   const count = new Map();
   for (const p of photos) if (p.kind === 'cat') count.set(p.catId, (count.get(p.catId) || 0) + 1);
+  const search = h('input', { type: 'search', placeholder: 'Find a cat: name or ACR number', 'aria-label': 'Find a cat', autocomplete: 'off', autocorrect: 'off' });
+  const results = h('div');
+  const list = h('div');
   page.append(
+    h('div.searchbar', {}, search),
+    results,
+    list,
+  );
+  list.append(
     h('div.mute', {}, `${done} of ${cats.length} cats have notes`),
     h('div.bar', {}, h('i', { style: `width:${cats.length ? (done / cats.length) * 100 : 0}%` })),
-    h('div.btns', {},
-      h('button.primary', { onclick: () => nav('#/scan') }, '📷 Scan kennel sheet'),
-      h('button', { onclick: addCatManually }, '+ Cat'),
+    h('div.btns.quick', {},
+      h('button.primary', { onclick: () => nav('#/scan') }, '📷 Scan'),
       h('button', { onclick: addOther }, '+ Note'),
       h('button', { onclick: addVisit }, '+ Visit')),
   );
-  if (!sh.blocks.length) page.append(h('p.mute', {}, 'No cats yet. Scan a kennel sheet to add the first one.'));
+  if (!sh.blocks.length) list.append(h('p.mute', {}, 'No cats yet. Scan a kennel sheet, or type a name above to add one.'));
   const picture = await catPictures();
-  for (const b of sh.blocks) {
+  const card = (b) => {
     if (b.type === 'cat') {
       const c = S.cats.get(b.catId);
-      page.append(h('div.card.tap', { onclick: () => nav(`#/cat/${b.id}`) },
+      return h('div.card.tap', { onclick: () => nav(`#/cat/${b.id}`) },
         h('div.row', {},
           picture(b.catId),
           h('div.grow', {}, h('span.name', {}, nameOf(b)),
@@ -343,27 +353,59 @@ async function Home() {
             c?.status === 'gone' ? h('span.badge.gone', {}, c.adoptedOn ? 'adopted' : 'gone') : null,
             count.get(b.catId) ? h('span.badge', {}, `📷 ${count.get(b.catId)}`) : null),
           hasText(b) ? h('span.badge.done', {}, '✓') : null),
-        hasText(b) ? h('div.preview', {}, noteText(b)) : h('div.mute', {}, 'No note yet')));
+        hasText(b) ? h('div.preview', {}, noteText(b)) : h('div.mute', {}, 'No note yet'));
     } else if (b.type === 'visit') {
-      page.append(h('div.card.tap', { onclick: () => nav(`#/visit/${b.id}`) },
+      return h('div.card.tap', { onclick: () => nav(`#/visit/${b.id}`) },
         h('div.name', {}, 'Adoption visit', b.outcome === 'adopted' ? h('span.badge.done', {}, 'adopted') : null),
-        hasText(b) ? h('div.preview', {}, visitText(b, S.cats)) : h('div.mute', {}, 'Empty')));
+        hasText(b) ? h('div.preview', {}, visitText(b, S.cats)) : h('div.mute', {}, 'Empty'));
     } else {
-      page.append(h('div.card.tap', { onclick: () => nav(`#/other/${b.id}`) },
+      return h('div.card.tap', { onclick: () => nav(`#/other/${b.id}`) },
         h('div.name', {}, 'Other note'),
-        b.text ? h('div.preview', {}, b.text) : h('div.mute', {}, 'Empty')));
+        b.text ? h('div.preview', {}, b.text) : h('div.mute', {}, 'Empty'));
     }
-  }
+  };
+
+  // What you're working on comes first; the report keeps its own order.
+  const worked = new Set(photos.filter((p) => p.kind !== 'sheet').map((p) => p.catId));
+  const isSeen = (b) => b.type !== 'cat' || b.seen || b.flag || hasText(b) || worked.has(b.catId);
+  const seen = sh.blocks.filter(isSeen);
+  const others = sh.blocks.filter((b) => !isSeen(b));
+  if (seen.length) list.append(h('h2', {}, 'Seen today'), ...seen.map(card));
+  if (others.length) list.append(h('h2', {}, seen.length ? 'Other cats' : 'Cats'), ...others.map(card));
+
+  search.oninput = () => {
+    const q = search.value.trim();
+    list.hidden = !!q;
+    if (!q) return results.replaceChildren();
+    const text = q.toLowerCase(), num = normAcr(q);
+    const found = [...S.cats.values()]
+      .filter((c) => catLabel(c).toLowerCase().includes(text) || (num && normAcr(c.acr).includes(num)))
+      .sort((a, c) => (a.status === 'gone') - (c.status === 'gone') || catLabel(a).localeCompare(catLabel(c)));
+    const exact = found.some((c) => c.name.toLowerCase() === text || (num && normAcr(c.acr) === num));
+    results.replaceChildren(
+      ...found.map((c) => h('div.card.tap', {
+        onclick: async () => {
+          if (c.status === 'gone') return nav(`#/catinfo/${c.id}`);
+          const b = await addToShift(sh, c);
+          nav(`#/cat/${b.id}`);
+        },
+      }, h('div.row', {}, picture(c.id), h('div.grow', {}, h('span.name', {}, catLabel(c)),
+        c.name && c.acr ? h('span.mute', {}, ` · ACR ${c.acr}`) : null,
+        c.status === 'gone' ? h('span.badge.gone', {}, 'gone') : null)))),
+      exact ? null : h('button.full', { onclick: () => addCatManually(q) }, `+ Add new cat “${q}”`),
+    );
+  };
   return page;
 }
 
-async function addCatManually() {
+async function addCatManually(query = '') {
   const sh = curShift();
   if (!sh) return;
-  const typed = prompt('Cat’s name? (leave blank if it has none)');
+  const isNumber = /^(acr)?[\s#:-]*\d+$/i.test(query);
+  const typed = prompt('Cat’s name? (leave blank if it has none)', isNumber ? '' : query);
   if (typed === null) return;
   const name = typed.trim();
-  const acr = prompt(name ? 'ACR number (optional)' : 'ACR number') || '';
+  const acr = prompt(name ? 'ACR number (optional)' : 'ACR number', isNumber ? query : '') || '';
   if (!name && !normAcr(acr)) {
     alert('Enter a name or an ACR number.');
     return;

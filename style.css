@@ -41,3 +41,8 @@ pre.out{white-space:pre-wrap;font:15px/1.45 ui-monospace,Menlo,monospace;backgro
 label.row{display:flex;gap:10px;align-items:center;font-size:16px}
 .badge.gone{background:var(--mute);color:var(--bg)}
 .avatar{width:44px;height:44px;border-radius:50%;object-fit:cover;flex:none}
+body::before{content:'';position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);background:var(--bg);z-index:6}
+.searchbar{position:sticky;top:env(safe-area-inset-top);z-index:5;background:var(--bg);padding:6px 0}
+input[type=search]{font:inherit;width:100%;border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--card);color:var(--ink);-webkit-appearance:none}
+.datepick{position:relative}.datepick select{position:absolute;inset:0;opacity:0}
+.quick>button{padding:8px 6px}

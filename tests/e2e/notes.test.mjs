@@ -158,7 +158,7 @@ test('[R10] other notes can be added, edited and deleted', async () => {
   await app.nav('#/');
   await app.page.click('.card.tap:has-text("Other note")');
   await app.page.click('text=Delete note');
-  await app.page.waitForSelector('text=Scan kennel sheet'); // back on the shift list
+  await app.page.waitForSelector('input[type=search]'); // back on the shift list
   assert.equal(await app.report(), 'Pixel - cat note');
   await app.done();
 });

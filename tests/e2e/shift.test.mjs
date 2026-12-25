@@ -117,8 +117,71 @@ test('[R18] a cat marked gone that has a note stays listed with a "gone" badge',
   await app.seed({ cats: [A, B], shifts: [{ id: 's1', date: day(1), blocks: [{ catId: 'a', text: 'said goodbye' }, { catId: 'b' }] }] });
   await app.openCat('Pixel');
   await app.page.click('text=Mark gone');
-  await app.page.waitForSelector('text=Scan kennel sheet');
+  await app.page.waitForSelector('input[type=search]');
   assert.equal(await app.page.locator('.card.tap:has-text("Pixel") .badge.gone').textContent(), 'gone');
   assert.equal(await app.page.locator('.card.tap:has-text("Dax") .badge.gone').count(), 0);
+  await app.done();
+});
+
+const roster = {
+  cats: [
+    { id: 'a', name: 'Bento', acr: '981020002666766', status: 'active' },
+    { id: 'b', name: '', acr: '934460', status: 'active' },
+    { id: 'c', name: 'Lemon', acr: '', status: 'active' },
+    { id: 'z', name: 'Gonzo', acr: '', status: 'gone' },
+  ],
+  shifts: [{ id: 's1', date: '2020-01-04', blocks: [{ catId: 'a' }, { catId: 'b' }, { catId: 'c' }] }],
+};
+
+test('[R46] search finds a cat by name or the end of its ACR number and opens it', async () => {
+  const app = await env.open();
+  await app.seed(roster);
+  await app.nav('#/');
+  await app.page.fill('input[type=search]', '4460');
+  assert.deepEqual(await app.page.locator('.card.tap:visible .name').allTextContents(), ['ACR 934460']);
+  await app.page.click('.card.tap:visible');
+  await app.page.waitForSelector('textarea');
+  await app.nav('#/');
+  assert.deepEqual(await app.page.locator('h2').allTextContents(), ['Seen today', 'Other cats']);
+  assert.deepEqual(await app.rosterNames(), ['ACR 934460', 'Bento', 'Lemon']);
+  await app.page.fill('input[type=search]', 'lem');
+  assert.deepEqual(await app.page.locator('.card.tap:visible .name').allTextContents(), ['Lemon']);
+  await app.page.fill('input[type=search]', '');
+  assert.equal(await app.page.locator('.card.tap:visible').count(), 3);
+  await app.done();
+});
+
+test('[R46] [R16] search offers to add a cat that is not there, and shows gone cats without adding them', async () => {
+  const app = await env.open();
+  await app.seed(roster);
+  await app.nav('#/');
+  await app.page.fill('input[type=search]', 'Lemon');
+  assert.equal(await app.page.locator('text=Add new cat').count(), 0, 'no duplicate offered');
+  await app.page.fill('input[type=search]', 'gon');
+  await app.page.click('.card.tap:visible:has-text("Gonzo")');
+  await app.page.waitForSelector('text=Mark active');
+  assert.equal((await app.dump('shifts'))[0].blocks.length, 3);
+  await app.nav('#/');
+  app.answers.push('Pip', '');
+  await app.addByHand('Pip');
+  await app.page.waitForSelector('textarea');
+  await app.nav('#/');
+  assert.deepEqual(await app.rosterNames(), ['Pip', 'Bento', 'ACR 934460', 'Lemon']);
+  await app.done();
+});
+
+test('[R46] a note moves a cat to the top without changing the report order; the search bar stays on screen', async () => {
+  const app = await env.open();
+  await app.seed(roster);
+  await app.openCat('Lemon');
+  await app.writeNote('purred');
+  await app.openCat('Bento');
+  await app.writeNote('played');
+  await app.nav('#/');
+  assert.deepEqual(await app.rosterNames(), ['Bento', 'Lemon', 'ACR 934460']);
+  await app.page.setViewportSize({ width: 390, height: 400 });
+  await app.page.evaluate(() => window.scrollTo(0, 9999));
+  const box = await app.page.locator('input[type=search]').boundingBox();
+  assert.ok(box.y >= 0 && box.y < 80, `search bar scrolled away (${box.y})`);
   await app.done();
 });

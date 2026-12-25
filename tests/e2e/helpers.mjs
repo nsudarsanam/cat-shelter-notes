@@ -71,7 +71,7 @@ export class App {
   async clickStart() {
     await this.page.click('text=Start today');
     await this.page.waitForSelector('text=Start today', { state: 'detached' }); // new shift is created and shown
-    await this.page.waitForSelector('text=Scan kennel sheet');
+    await this.page.waitForSelector('input[type=search]');
   }
   settle = () => this.page.waitForTimeout(450); // lets debounced saves land
 
@@ -150,6 +150,12 @@ export class App {
     await this.nav('#/scan');
     await this.chooseFile('text=Take photo of sheet', await this.image(lines));
     await this.page.waitForSelector('text=ACR number (check', { timeout: 120_000 });
+  }
+
+  // Type in the search bar, then take the "add new cat" offer.
+  async addByHand(query = 'zz') {
+    await this.page.fill('input[type=search]', query);
+    await this.page.click('text=Add new cat');
   }
 
   async openCat(name) {

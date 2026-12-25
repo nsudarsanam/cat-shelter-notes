@@ -25,12 +25,13 @@ A requirement that isn't built yet is marked `(not built yet)` and must have a `
 - **R13** A scan recognises a known cat (by ACR, then by name), creates a new cat otherwise, asks when the name matches but the ACR differs, and reactivates a cat that was marked gone.
 - **R14** A new cat needs a name or an ACR number before it can be added.
 - **R15** The kennel-sheet photo is kept with the cat (shown under History) and not mixed in with the cat's regular photos.
-- **R16** Cats can be added by hand with a name and optional ACR; adding an existing name does not create a duplicate.
+- **R16** Cats can be added by hand (from the search bar) with a name and/or ACR; adding an existing name does not create a duplicate.
 
 ## Shifts and roster
 - **R17** A new shift starts with every active cat from the previous shift, in the same order; cats marked gone are not carried over.
 - **R18** A cat can be marked gone (adopted or transferred) or removed from just today's shift ("Not here today"). A cat marked gone that stays in the shift (because it has a note) is badged "gone" (or "adopted") on the shift list.
-- **R19** Starting today's shift twice does not create two shifts; an older shift can be reopened from the shift picker.
+- **R19** Starting today's shift twice does not create two shifts; an older shift can be reopened by tapping the date at the top.
+- **R46** The shift page is quick to use mid-shift: a search bar that stays on screen finds any cat by name or part of its ACR number and opens it (adding it to the shift), or offers to add a new one. Cats seen today (note, photo, flag, scanned or picked) are listed first, the rest under "Other cats". The action buttons are small.
 - **R20** Cat history shows all earlier notes and photos; cats can be searched by name or ACR; a cat missing from the shift can be added to it.
 
 ## Photos

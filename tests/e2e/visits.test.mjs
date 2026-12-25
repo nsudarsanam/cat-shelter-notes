@@ -51,7 +51,7 @@ test('[R31] a visit can be logged with cats viewed, reactions, an outcome and no
 
   // delete
   await app.page.click('text=Delete visit');
-  await app.page.waitForSelector('text=Scan kennel sheet');
+  await app.page.waitForSelector('input[type=search]');
   assert.equal((await app.dump('shifts'))[0].blocks.filter((b) => b.type === 'visit').length, 0);
   await app.done();
 });
@@ -156,7 +156,7 @@ test('[R40] an adopted cat that has a note stays in this shift\'s report; deleti
   await app.nav('#/');
   await app.page.click('.card.tap:has-text("Adoption visit")');
   await app.page.click('text=Delete visit');
-  await app.page.waitForSelector('text=Scan kennel sheet');
+  await app.page.waitForSelector('input[type=search]');
   assert.equal((await app.dump('cats')).find((c) => c.id === 'a').status, 'active');
   await app.nav('#/catinfo/a');
   assert.doesNotMatch(await app.page.textContent('.page'), /Adopted/);
