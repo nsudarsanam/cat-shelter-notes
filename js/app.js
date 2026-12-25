@@ -5,6 +5,9 @@ import { processImage, ocrCanvas } from './images.js';
 import { readText, parseSheet } from './ocr.js';
 import { transcribe, testKey, polishNotes, DEFAULT_MODEL } from './transcribe.js';
 
+const BUILD = 'BUILD_ID'; // the deploy replaces this with the commit, so a screenshot shows which version ran
+const VERSION = BUILD.startsWith('BUILD') ? 'dev' : BUILD;
+
 const DEFAULT_PHRASES = [
   'Played with the wand toy', 'Played with the noodle', 'Gave dry treats', 'Gave wet food',
   'Brushed his/her fur', 'Sat with them for a bit', 'Cleaned the kennel', 'Eating well',
@@ -146,19 +149,19 @@ async function transcribeQueue({ retryFailed = false } = {}) {
   }
   transcribing = true;
   try {
-    let online = true;
     let retry = retryFailed;
+    // Go round again if anything asked while this pass was running, even one that ended offline:
+    // the connection may have come back in between. Offline with nothing new asking, it stops.
     do {
       transcribeAgain = false;
-      online = await transcribeWaiting(retry);
+      await transcribeWaiting(retry);
       retry = false;
-    } while (online && transcribeAgain);
+    } while (transcribeAgain);
   } finally {
     transcribing = false;
   }
 }
 
-// Returns false when there is no connection.
 async function transcribeWaiting(retryFailed) {
   const todo = (await db.all('photos')).filter((p) => p.kind === 'notes' && (['waiting', 'reading'].includes(p.status) || (retryFailed && p.status === 'failed')));
   for (const p of todo) {
@@ -168,16 +171,18 @@ async function transcribeWaiting(retryFailed) {
       p.thumb = await db.inMemory(p.thumb);
       if (!p.blob) throw new Error('no data');
     } catch {
-      await db.put('photos', { ...p, blob: null, status: 'failed', error: 'This photo can no longer be opened. Delete it and take it again.' });
+      await db.put('photos', { ...p, blob: null, status: 'failed', error: `This photo can no longer be opened. Delete it and take it again. (version ${VERSION})` });
       notesChanged();
       continue;
     }
     await db.put('photos', { ...p, status: 'reading', error: '' });
     notesChanged();
+    let step = 'sending the photo';
     try {
       const text = await transcribe({ blob: p.blob, key: S.settings.geminiKey, model: S.settings.geminiModel || DEFAULT_MODEL, today: dateKey() });
       const sh = S.shifts.find((x) => x.id === p.shiftId);
       const b = sh?.blocks.find((x) => x.type === 'cat' && x.catId === p.catId);
+      step = 'saving the text';
       if (b && text) {
         b.sheetText = b.sheetText?.trim() ? `${b.sheetText.trimEnd()}\n${text}` : text;
         await saveShift(sh);
@@ -187,13 +192,12 @@ async function transcribeWaiting(retryFailed) {
       if (e.offline) {
         await db.put('photos', { ...p, status: 'waiting', error: 'No connection. It will be read when you are back online.' });
         notesChanged();
-        return false;
+        return;
       }
-      await db.put('photos', { ...p, status: 'failed', error: e.message });
+      await db.put('photos', { ...p, status: 'failed', error: `${e.message} (while ${step}, version ${VERSION})` });
     }
     notesChanged();
   }
-  return true;
 }
 
 // ---------- layout ----------
@@ -893,6 +897,7 @@ async function SettingsPage() {
   [phrases, people, weeks, clearDays, gOn, gKey, gModel].forEach((el) => (el.onchange = saveSettings));
 
   page.append(
+    h('div.mute', {}, `App version: ${VERSION}`),
     h('h2', {}, 'Quick phrases'), h('div.mute', {}, 'One per line. They appear as tap-to-insert chips on each cat.'), phrases,
     h('h2', {}, 'People shortcuts'), h('div.mute', {}, 'Names of staff and volunteers you mention often.'), people,
     h('h2', {}, 'Visitor privacy'),
@@ -1010,10 +1015,22 @@ document.addEventListener('notes-updated', () => {
 document.addEventListener('visibilitychange', () => { if (document.hidden) for (const f of pending) f.flush(); });
 window.addEventListener('pagehide', () => { for (const f of pending) f.flush(); });
 
+// iPhone home-screen apps can stay open for days: look for a new version each time the app comes
+// to the front, and reload into it once it is ready (typed notes are saved on the way out).
+function keepUpToDate() {
+  if (!('serviceWorker' in navigator)) return;
+  const hadOne = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadOne) location.reload(); }, { once: true });
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    if (!reg) return; // service workers blocked
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(() => {});
+}
+
 (async () => {
   await load();
   navigator.storage?.persist?.();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  keepUpToDate();
   render();
   transcribeQueue();
 })();

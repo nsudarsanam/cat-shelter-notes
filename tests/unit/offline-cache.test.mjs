@@ -19,6 +19,10 @@ test('[R27] every file in the offline cache list exists', () => {
 test('[R42] each deploy gives the offline cache a new version, so installed phones update', () => {
   const workflow = readFileSync(new URL('.github/workflows/pages.yml', root), 'utf8');
   assert.match(sw, /const VERSION = 'catnotes-v1';/);
+  assert.match(workflow, /sed -i "s\/BUILD_ID\/\$\{GITHUB_SHA::7\}\/" js\/app\.js/);
+  const app = readFileSync(new URL('js/app.js', root), 'utf8');
+  assert.equal(app.split('BUILD_ID').length, 2, 'exactly one place to stamp');
+  assert.match(app, /controllerchange/, 'reloads into a new version');
   assert.match(workflow, /sed -i "s\/catnotes-v1\/catnotes-\$\{GITHUB_SHA::12\}\/" sw\.js/);
   assert.match(sw, /cache: 'reload'/);
 });

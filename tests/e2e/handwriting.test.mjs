@@ -476,3 +476,15 @@ test('[R34] a photo whose data is lost asks to be taken again', async () => {
   await app.page.waitForSelector('text=take it again');
   await app.done();
 });
+
+test('[R42] the version is shown in Settings and on a failed transcription, with the step that failed', async () => {
+  const app = await env.open();
+  await mockGemini(app, () => ({ status: 500, json: {} }));
+  await app.seed(oneCat({ settings: ON }));
+  await app.openCat('Pixel');
+  await takeNotesPhoto(app);
+  await app.page.waitForSelector('text=(while sending the photo, version dev)');
+  await app.nav('#/settings');
+  assert.match(await app.page.textContent('.page'), /App version: dev/);
+  await app.done();
+});
