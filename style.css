@@ -46,3 +46,4 @@ body::before{content:'';position:fixed;top:0;left:0;right:0;height:env(safe-area
 input[type=search]{font:inherit;width:100%;border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--card);color:var(--ink);-webkit-appearance:none}
 .datepick{position:relative}.datepick select{position:absolute;inset:0;opacity:0}
 .quick>button{padding:8px 6px}
+.last .text{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.last.open .text{display:block}

@@ -1,3 +1,4 @@
+import { log, watchUsage, usageText } from './usage.js';
 import * as db from './db.js';
 import { h, uid, dateKey, fmtDate, fmtBytes, debounce, toast, copyText, autosize } from './util.js';
 import { normAcr, hasText, noteText, blockText, visitText, OUTCOMES, clearOldVisitorDetails, withoutVisitorDetails, catBlocks, isEmptyBlock, catLabel, reportText, bestPhoto, stripHeader, reportOrder, sectionOf, buildPost as buildPostText, previousNote as previousNoteIn, newShiftCatOrder, planPhotoExport } from './logic.js';
@@ -207,6 +208,8 @@ async function transcribeWaiting(retryFailed) {
     await db.put('photos', { ...p, status: 'reading', error: '' });
     notesChanged();
     let step = 'starting';
+    const began = Date.now();
+    const took = () => Math.round((Date.now() - began) / 1000);
     const where = () => `(while ${step}, ${Math.round(p.blob.size / 1024)} KB photo, version ${VERSION})`;
     try {
       const text = await within(transcribe({ blob: p.blob, key: S.settings.geminiKey, model: S.settings.geminiModel || DEFAULT_MODEL, today: dateKey(), onStep: (s) => { step = s; } }));
@@ -218,7 +221,9 @@ async function transcribeWaiting(retryFailed) {
         await saveShift(sh);
       }
       await db.put('photos', { ...p, status: 'done', error: text ? '' : 'No handwriting found in this photo.' });
+      log(`read ${text ? 'ok' : 'none'} ${took()}s`);
     } catch (e) {
+      log(`read ${e.slow ? 'slow' : e.offline ? 'offline' : 'failed'} ${took()}s`);
       if (e.offline) {
         await db.put('photos', { ...p, status: 'waiting', error: e.slow ? `${e.message}. It will be tried again. ${where()}` : 'No connection. It will be read when you are back online.' });
         notesChanged();
@@ -324,7 +329,7 @@ async function Home() {
   const count = new Map();
   for (const p of photos) if (p.kind === 'cat') count.set(p.catId, (count.get(p.catId) || 0) + 1);
   const search = h('input', { type: 'search', placeholder: 'Find a cat: name or ACR number', 'aria-label': 'Find a cat', autocomplete: 'off', autocorrect: 'off' });
-  const results = h('div');
+  const results = h('div.results');
   const list = h('div');
   page.append(
     h('div.searchbar', {}, search),
@@ -579,6 +584,13 @@ const priorityButton = (cat) => h('button', {
   onclick: async () => { cat.priority = !cat.priority; await saveCat(cat); render({ keepScroll: true }); },
 }, cat.priority ? '★ Priority cat (tap to remove)' : '☆ Mark as priority cat');
 
+// A past note, cut to three lines; tap to read the rest.
+const NOTES_SHOWN = 3;
+function shortNote(heading, text) {
+  const box = h('div.last', { onclick: () => box.classList.toggle('open') }, h('b', {}, heading), h('div.text', {}, text));
+  return box;
+}
+
 async function CatPage(blockId) {
   const sh = curShift();
   const b = sh?.blocks.find((x) => x.id === blockId);
@@ -629,7 +641,7 @@ async function CatPage(blockId) {
 
   page.append(
     top(catLabel(cat), '#/'),
-    prev ? h('div.last', {}, h('b', {}, `Last time · ${fmtDate(prev.date, { month: 'short', day: 'numeric' })}`), prev.text) : null,
+    prev ? shortNote(`Last time · ${fmtDate(prev.date, { month: 'short', day: 'numeric' })}`, prev.text) : null,
     h('div.btns', {}, h('button.primary', { onclick: () => addNotesPhoto() }, '✍️ Photo of my notes')),
     notesPhotos.length ? h('div.photos', {}, notesPhotos.map((p) => h('div.nphoto', {},
       h('img', { src: objURL(p.thumb), onclick: () => viewPhoto(p, () => render({ keepScroll: true })) }),
@@ -891,6 +903,14 @@ async function exportBackup() {
   return true;
 }
 
+async function shareUsage() {
+  const file = new File([usageText()], `catnotes-usage-${dateKey()}.txt`, { type: 'text/plain' });
+  try {
+    if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
+    else download(file.name, file);
+  } catch (e) { if (e.name !== 'AbortError') download(file.name, file); }
+}
+
 async function exportPhotos(sh, included, photos) {
   const plan = planPhotoExport({ ...sh, blocks: reportOrder(sh.blocks, S.cats) }, photos, S.cats);
   const files = plan.map(({ photo, filename }) => new File([photo.blob], filename, { type: 'image/jpeg' }));
@@ -949,12 +969,18 @@ async function CatInfoPage(catId) {
   const cp = photos.filter((p) => p.kind === 'cat');
   if (cp.length) page.append(h('h2', {}, 'Photos'), h('div.photos', {}, cp.map((p) => h('img', { src: objURL(p.thumb), onclick: () => viewPhoto(p, () => render({ keepScroll: true })) }))));
   page.append(h('h2', {}, 'Notes'));
-  let any = false;
+  const notes = [];
   for (const s of S.shifts) {
     const b = s.blocks.find((x) => x.type === 'cat' && x.catId === cat.id && hasText(x));
-    if (b) { any = true; page.append(h('div.last', {}, h('b', {}, fmtDate(s.date)), noteText(b))); }
+    if (b) notes.push(shortNote(fmtDate(s.date), noteText(b)));
   }
-  if (!any) page.append(h('p.mute', {}, 'No notes yet.'));
+  // Only the latest few show, so a long-stay cat's page doesn't grow without end.
+  page.append(...notes.slice(0, NOTES_SHOWN));
+  if (notes.length > NOTES_SHOWN) {
+    const more = h('button.full', { onclick: () => more.replaceWith(...notes.slice(NOTES_SHOWN)) }, `Show ${notes.length - NOTES_SHOWN} older`);
+    page.append(more);
+  }
+  if (!notes.length) page.append(h('p.mute', {}, 'No notes yet.'));
   return page;
 }
 
@@ -1029,6 +1055,9 @@ async function SettingsPage() {
       h('div', {}, `Photos: ${fmtBytes(bytes)} (${full.length} full-size, ${photos.length} total)`),
       h('div.mute', {}, `Keep-my-data protection: ${persisted}`)),
     h('label', {}, 'Auto-delete full-size photos after this many weeks (0 = never)'), weeks,
+    h('h2', {}, 'Usage log'),
+    h('p.mute', {}, 'Which screens and buttons you use, and when. No notes, names or numbers. It stays on this phone unless you share it.'),
+    h('button.full', { onclick: shareUsage }, 'Share usage log'),
     h('h2', {}, 'Backup'),
     h('p.mute', {}, 'Notes, cats and photo thumbnails. Save the file to Google Drive after each shift, since the app holds your only copy.'), h('p.mute', {}, lastBackupText()),
     h('div.btns', {},
@@ -1088,6 +1117,7 @@ async function render({ keepScroll } = {}) {
   }
   app.replaceChildren(page, tabbar(routes[name] ? name : 'home'));
   const same = lastHash === location.hash;
+  if (!same) log(`screen ${routes[name] ? name || 'home' : 'home'}`);
   lastHash = location.hash;
   window.scrollTo(0, keepScroll || same ? y : 0);
   document.body.dataset.rendered = location.hash; // lets tests wait until a screen is fully drawn
@@ -1116,6 +1146,8 @@ function keepUpToDate() {
     document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
   }).catch(() => {});
 }
+
+watchUsage();
 
 (async () => {
   await load();

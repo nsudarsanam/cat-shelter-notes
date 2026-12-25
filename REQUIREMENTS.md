@@ -33,6 +33,8 @@ A requirement that isn't built yet is marked `(not built yet)` and must have a `
 - **R19** Starting today's shift twice does not create two shifts; an older shift can be reopened by tapping the date at the top.
 - **R46** The shift page is quick to use mid-shift: a search bar that stays on screen finds any cat by name or part of its ACR number and opens it (adding it to the shift), or offers to add a new one. Cats seen today (note, photo, flag, scanned or picked) are listed first, the rest under "Other cats". The action buttons are small.
 - **R47** A cat can be marked as a priority cat (kept until removed). Priority cats are grouped in their own **Priority Cats** section of the report, after Adoptions and before Other, and are badged on the shift list.
+- **R48** The app keeps a compact, size-limited log of screens, button taps, search use and handwriting-read results with timings, to guide redesigns. It never holds note text, cat names, ACR numbers, search text or visitor details, is not sent anywhere, and can be shared as a file from Settings.
+- **R49** A cat's history shows its three latest notes with older ones behind a button, and past notes are cut to three lines until tapped.
 - **R20** Cat history shows all earlier notes and photos; cats can be searched by name or ACR; a cat missing from the shift can be added to it.
 
 ## Photos

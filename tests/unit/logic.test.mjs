@@ -203,3 +203,16 @@ test('[R47] [R2] priority cats are grouped after adoptions and before other note
   const shift = { blocks: [blk('a', 'hissy'), { type: 'general', text: 'Quiet day.' }, { type: 'visit', viewed: [], text: 'x' }, blk('b', 'purred')] };
   assert.equal(buildPost(shift, two), '[b]Dax[/b]\npurred\n\n[b]Adoptions[/b]\nA PA came in. x\n\n[b]Priority Cats[/b]\n[b]Pixel[/b]\nhissy\n\n[b]Other[/b]\nQuiet day.');
 });
+
+test('[R48] the usage log is compact and never grows past its limit', async () => {
+  const store = new Map();
+  globalThis.localStorage = { getItem: (k) => store.get(k), setItem: (k, v) => store.set(k, v) };
+  const { log, usageText, LIMIT } = await import('../../js/usage.js');
+  log('open', 1_000_000_000_000);
+  log('screen cat', 1_000_000_004_000);
+  assert.equal(usageText(), '@2001-09-09T01:46\n0 open\n4 screen cat\n');
+  for (let i = 0; i < 8000; i++) log('tap copy', 1_000_000_005_000 + i * 1000);
+  assert.ok(usageText().length <= LIMIT);
+  assert.ok(usageText().endsWith('1 tap copy\n'));
+  delete globalThis.localStorage;
+});

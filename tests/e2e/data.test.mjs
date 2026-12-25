@@ -81,3 +81,39 @@ test('[R26] the Finish screen backs up the notes and shows when it was last done
   assert.equal(JSON.parse(json).cats[0].name, 'Pixel');
   await app.done();
 });
+
+test('[R48] the usage log records what was tapped but no words, names or numbers', async () => {
+  const app = await env.open();
+  await app.seed({ cats: [{ id: 'a', name: 'Zebedee', acr: '777123', status: 'active' }], shifts: [{ id: 's1', date: '2020-01-04', blocks: [{ catId: 'a' }] }] });
+  await app.nav('#/');
+  await app.page.fill('input[type=search]', 'Zebe');
+  await app.page.click('.results .card.tap');
+  await app.page.waitForSelector('textarea');
+  await app.writeNote('secretnote sneezed');
+  await app.page.click('text=Mark as priority cat');
+  await app.page.click('.chip >> nth=0');
+  await app.nav('#/settings');
+  await app.page.click('text=Share usage log');
+  await app.page.waitForFunction(() => window.__sharedFiles);
+  const text = await app.page.evaluate(() => window.__sharedFiles[0].text());
+  for (const want of ['open', 'screen home', 'type search', 'card search', 'screen cat', 'type text', 'tap priority', 'chip', 'tap other']) {
+    if (want !== 'tap other') assert.ok(text.includes(want), `log misses "${want}":\n${text}`);
+  }
+  for (const secret of ['Zebe', '777123', 'secretnote', 'sneezed']) assert.ok(!text.includes(secret), `log leaks ${secret}`);
+  await app.done();
+});
+
+test('[R49] a long history shows the latest three notes, shortened, with the rest one tap away', async () => {
+  const app = await env.open();
+  const shifts = [1, 2, 3, 4, 5].map((n) => ({ id: `s${n}`, date: `2020-01-0${n}`, blocks: [{ catId: 'a', text: `note ${n} ` + 'long words here '.repeat(40) }] }));
+  await app.seed({ cats: [{ id: 'a', name: 'Pixel', acr: '', status: 'active' }], shifts });
+  await app.nav('#/catinfo/a');
+  assert.equal(await app.page.locator('.last').count(), 3);
+  const height = () => app.page.locator('.last >> nth=0').evaluate((el) => el.offsetHeight);
+  const short = await height();
+  await app.page.click('.last >> nth=0');
+  assert.ok((await height()) > short * 2, 'tap shows the whole note');
+  await app.page.click('text=Show 2 older');
+  assert.equal(await app.page.locator('.last').count(), 5);
+  await app.done();
+});
