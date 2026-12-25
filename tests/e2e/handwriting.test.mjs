@@ -488,3 +488,12 @@ test('[R42] the version is shown in Settings and on a failed transcription, with
   assert.match(await app.page.textContent('.page'), /App version: dev/);
   await app.done();
 });
+
+test('[R45] sheet text read earlier loses its date and name line from the box itself', async () => {
+  const app = await env.open();
+  await app.seed({ cats: [A], shifts: [{ id: 's1', date: day(1), blocks: [{ catId: 'a', sheetText: '12/24 Sam\nCuddled on lap.' }] }] });
+  await app.openCat('Pixel');
+  assert.equal(await app.page.inputValue('textarea[data-field="sheetText"]'), 'Cuddled on lap.');
+  assert.equal((await app.dump('shifts'))[0].blocks[0].sheetText, 'Cuddled on lap.');
+  await app.done();
+});

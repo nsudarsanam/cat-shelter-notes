@@ -1,6 +1,6 @@
 import * as db from './db.js';
 import { h, uid, dateKey, fmtDate, fmtBytes, debounce, toast, copyText, autosize } from './util.js';
-import { normAcr, hasText, noteText, blockText, visitText, OUTCOMES, clearOldVisitorDetails, withoutVisitorDetails, catBlocks, isEmptyBlock, catLabel, reportText, bestPhoto, buildPost as buildPostText, previousNote as previousNoteIn, newShiftCatOrder, planPhotoExport } from './logic.js';
+import { normAcr, hasText, noteText, blockText, visitText, OUTCOMES, clearOldVisitorDetails, withoutVisitorDetails, catBlocks, isEmptyBlock, catLabel, reportText, bestPhoto, stripHeader, buildPost as buildPostText, previousNote as previousNoteIn, newShiftCatOrder, planPhotoExport } from './logic.js';
 import { processImage, ocrCanvas } from './images.js';
 import { readText, parseSheet } from './ocr.js';
 import { transcribe, testKey, polishNotes, DEFAULT_MODEL } from './transcribe.js';
@@ -42,6 +42,15 @@ async function load() {
   S.curId = cur;
   await pruneOldPhotos();
   for (const sh of clearOldVisitorDetails(S.shifts, Number(S.settings.clearVisitorDays) || 0, dateKey())) await saveShift(sh);
+  // Sheet text read before headers were left out still starts with the date and name: tidy it.
+  for (const sh of S.shifts) {
+    let changed = false;
+    for (const b of sh.blocks) {
+      const clean = b.sheetText ? stripHeader(b.sheetText) : b.sheetText;
+      if (clean !== b.sheetText) { b.sheetText = clean; changed = true; }
+    }
+    if (changed) await saveShift(sh);
+  }
 }
 
 async function pruneOldPhotos() {
