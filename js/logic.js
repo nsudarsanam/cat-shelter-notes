@@ -10,7 +10,7 @@ const listJoin = (a) => (a.length <= 1 ? a.join('') : `${a.slice(0, -1).join(', 
 
 /** The report paragraph for an adoption visit. Private details (name, contact, household) are never used. */
 export function visitText(b, cats) {
-  const nm = (id) => cats.get(id)?.name || 'a cat';
+  const nm = (id) => (cats.get(id) ? catLabel(cats.get(id)) : 'a cat');
   const viewed = (b.viewed || []).map((v) => `${nm(v.catId)}${(v.reaction || '').trim() ? ` (${v.reaction.trim()})` : ''}`);
   const out = [viewed.length ? `A PA came in and looked at ${listJoin(viewed)}.` : 'A PA came in.'];
   const cat = b.outcomeCatId ? nm(b.outcomeCatId) : '';
@@ -34,6 +34,21 @@ export function isEmptyBlock(b) {
   return !typed && !(b.viewed || []).length && !b.outcome;
 }
 
+/** What to call a cat: its name, or its ACR number when it has no name. */
+export const catLabel = (cat) => cat?.name?.trim() || (cat?.acr ? `ACR ${cat.acr}` : 'Unknown cat');
+
+/** The words a block puts in the report: the fleshed-out version if it still matches the notes, else the notes. */
+export function reportText(b, cats) {
+  const source = blockText(b, cats);
+  return b.polished?.trim() && b.polishedFrom === source ? b.polished.trim() : source;
+}
+
+/** The photo that stands for a cat: the one the person chose, else the sharpest (newest if tied). */
+export function bestPhoto(photos, chosenId) {
+  const own = photos.filter((p) => p.kind === 'cat' && p.thumb);
+  return own.find((p) => p.id === chosenId) || own.sort((a, b) => (b.score || 0) - (a.score || 0) || b.createdAt - a.createdAt)[0] || null;
+}
+
 export const catBlocks = (s) => s.blocks.filter((b) => b.type === 'cat');
 export const safeName = (s) => s.replace(/[^\w\-]+/g, '_').replace(/^_+|_+$/g, '') || 'cat';
 
@@ -41,7 +56,7 @@ export const safeName = (s) => s.replace(/[^\w\-]+/g, '_').replace(/^_+|_+$/g, '
 export function buildPost(shift, cats) {
   return shift.blocks
     .filter(hasText)
-    .map((b) => (b.type === 'cat' ? `${cats.get(b.catId)?.name || 'Unknown cat'} - ${noteText(b)}` : blockText(b, cats)))
+    .map((b) => (b.type === 'cat' ? `${catLabel(cats.get(b.catId))} - ${reportText(b, cats)}` : reportText(b, cats)))
     .join('\n\n');
 }
 
@@ -61,7 +76,7 @@ export function newShiftCatOrder(prevShift, cats) {
   const order = prevShift ? catBlocks(prevShift).map((b) => b.catId) : [];
   return [
     ...order.filter((id) => active.some((c) => c.id === id)),
-    ...active.filter((c) => !order.includes(c.id)).sort((a, b) => a.name.localeCompare(b.name)).map((c) => c.id),
+    ...active.filter((c) => !order.includes(c.id)).sort((a, b) => catLabel(a).localeCompare(catLabel(b))).map((c) => c.id),
   ];
 }
 
@@ -75,7 +90,7 @@ export function planPhotoExport(shift, photos, cats) {
   const used = new Set();
   let n = 0;
   const pad = () => String(n).padStart(2, '0');
-  const nameFor = (catId) => safeName(cats.get(catId)?.name || 'cat');
+  const nameFor = (catId) => safeName(cats.get(catId) ? catLabel(cats.get(catId)) : 'cat');
   for (const b of shift.blocks.filter((x) => x.type === 'cat' && hasText(x))) {
     const ps = photos.filter((p) => p.catId === b.catId).sort((a, c) => a.createdAt - c.createdAt);
     if (!ps.length) continue;

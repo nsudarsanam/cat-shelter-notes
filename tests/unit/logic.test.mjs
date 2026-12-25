@@ -152,3 +152,33 @@ test('[R10] [R31] only untouched notes and visits count as empty', () => {
     assert.equal(isEmptyBlock(b), false, JSON.stringify(b));
   }
 });
+
+import { catLabel, reportText, bestPhoto } from '../../js/logic.js';
+import { parsePolish } from '../../js/transcribe.js';
+
+test('[R11] [R2] [R24] a nameless cat is called by its ACR number, including in photo file names', () => {
+  const only = new Map([['x', { id: 'x', name: '', acr: '123' }]]);
+  assert.equal(catLabel(only.get('x')), 'ACR 123');
+  assert.equal(buildPost({ blocks: [blk('x', 'fine')] }, only), 'ACR 123 - fine');
+  assert.equal(planPhotoExport({ blocks: [blk('x', 'fine')] }, [{ catId: 'x', createdAt: 1 }], only)[0].filename, '01_ACR_123.jpg');
+});
+
+test('[R43] a fleshed-out paragraph is only used while the notes it came from are unchanged', () => {
+  const b = { type: 'cat', catId: 'a', text: '- ate', polished: 'He ate.', polishedFrom: '- ate' };
+  assert.equal(reportText(b, cats), 'He ate.');
+  assert.equal(reportText({ ...b, text: '- hid' }, cats), '- hid');
+});
+
+test('[R43] only requested ids are accepted from Gemini', () => {
+  const out = parsePolish('```json\n[{"id":"1","text":" ok "},{"id":"9","text":"no"},{"id":"2","text":""}]\n```', ['1', '2']);
+  assert.deepEqual([...out], [['1', 'ok']]);
+  assert.throws(() => parsePolish('sorry', ['1']), /could not be read/);
+});
+
+test('[R44] bestPhoto prefers the chosen one, then the sharpest, and ignores notes photos', () => {
+  const p = (id, score, kind = 'cat') => ({ id, score, kind, thumb: {}, createdAt: 1 });
+  const all = [p('a', 1), p('b', 9), p('n', 99, 'notes')];
+  assert.equal(bestPhoto([...all], null).id, 'b');
+  assert.equal(bestPhoto([...all], 'a').id, 'a');
+  assert.equal(bestPhoto([], null), null);
+});

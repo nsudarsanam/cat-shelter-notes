@@ -111,13 +111,45 @@ test('[R13] scanning a cat that was marked gone brings it back', async () => {
   await app.done();
 });
 
-test('[R14] a new cat needs a name before it is added', async () => {
+test('[R14] a new cat needs a name or an ACR number; either one is enough', async () => {
   const app = await env.open();
   await app.seed({ shifts: [empty()] });
-  await app.scanTyped({ acr: '555666777888', expectCat: false });
-  assert.match(app.dialogs.at(-1), /name/i);
+  await app.scanTyped({ expectCat: false });
+  assert.match(app.dialogs.at(-1), /name or an ACR/i);
   assert.equal((await app.dump('cats')).length, 0);
   assert.match(app.page.url(), /#\/scan/);
+  await app.page.fill('input[placeholder="ACR number"]', '555666777888'); // same form, now with a number
+  await app.page.click('text=Use this cat');
+  await app.page.waitForSelector('textarea');
+  const [c] = await app.dump('cats');
+  assert.equal(c.name, '');
+  assert.equal(c.acr, '555666777888');
+  assert.equal(await app.page.textContent('h1'), 'ACR 555666777888');
+  await app.done();
+});
+
+test('[R11] [R2] a cat with only an ACR number shows as that number in the list and report', async () => {
+  const app = await env.open();
+  await app.seed({ shifts: [empty()] });
+  await app.nav('#/');
+  app.answers.push('', '1234567');
+  await app.page.click('button:has-text("+ Cat")');
+  await app.page.waitForSelector('textarea');
+  await app.writeNote('ate well');
+  assert.deepEqual(await app.rosterNames(), ['ACR 1234567']);
+  assert.equal(await app.report(), 'ACR 1234567 - ate well');
+  // naming it later switches the report to the name; a blank name falls back again
+  await app.openCat('ACR 1234567');
+  const name = 'input[type=text]:not([placeholder])';
+  await app.page.fill(name, 'Miso');
+  await app.page.press(name, 'Tab');
+  await app.settle();
+  assert.equal(await app.report(), 'Miso - ate well');
+  await app.openCat('Miso');
+  await app.page.fill(name, '');
+  await app.page.press(name, 'Tab');
+  await app.settle();
+  assert.equal(await app.report(), 'ACR 1234567 - ate well');
   await app.done();
 });
 

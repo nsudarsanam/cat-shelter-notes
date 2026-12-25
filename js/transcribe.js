@@ -51,8 +51,11 @@ const toBase64 = (blob) =>
 
 async function call({ key, model, body }) {
   let res;
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 60_000); // never leave a note stuck on "reading"
   try {
     res = await fetch(endpoint(model), {
+      signal: stop.signal,
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, // key in a header, never in the URL
       body: JSON.stringify(body),
@@ -61,6 +64,8 @@ async function call({ key, model, body }) {
     const e = new Error('No connection');
     e.offline = true;
     throw e;
+  } finally {
+    clearTimeout(timer);
   }
   const json = await res.json().catch(() => null);
   if (!res.ok) throw new Error(describeHttpError(res.status, json));
@@ -74,4 +79,35 @@ export async function transcribe({ blob, key, model, today }) {
 
 export async function testKey({ key, model }) {
   await call({ key, model, body: { contents: [{ parts: [{ text: 'Reply with the single word OK.' }] }] } });
+}
+
+// ---------- fleshing out bullet points for the report ----------
+export function buildPolishRequest(entries) {
+  const prompt = [
+    'You help a cat shelter volunteer turn rough notes (often bullet points) into their shift report.',
+    'Rewrite each entry as a short, natural paragraph in the first person, warm and plain.',
+    'Use ONLY facts that are in the notes. Never add, guess or embellish behaviour, health, feelings or events.',
+    'Keep every fact, name, number and time. Keep [?] as it is. If an entry already reads well, barely change it.',
+    'Do not start a paragraph with the cat label; it is added separately.',
+    'Reply with only a JSON array of {"id": string, "text": string}, one per entry, using the same ids.',
+    JSON.stringify(entries),
+  ].join('\n');
+  return { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2, responseMimeType: 'application/json' } };
+}
+
+/** Map of id -> paragraph, ignoring anything that wasn't asked for. */
+export function parsePolish(text, ids) {
+  let list;
+  try {
+    list = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ''));
+  } catch {
+    throw new Error('Gemini’s answer could not be read. Try again.');
+  }
+  const wanted = new Set(ids);
+  return new Map((Array.isArray(list) ? list : []).filter((x) => wanted.has(x?.id) && typeof x.text === 'string' && x.text.trim()).map((x) => [x.id, x.text.trim()]));
+}
+
+export async function polishNotes({ entries, key, model }) {
+  const json = await call({ key, model, body: buildPolishRequest(entries) });
+  return parsePolish(extractText(json), entries.map((e) => e.id));
 }

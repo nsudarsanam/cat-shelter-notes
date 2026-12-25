@@ -1,9 +1,9 @@
 import * as db from './db.js';
 import { h, uid, dateKey, fmtDate, fmtBytes, debounce, toast, copyText, autosize } from './util.js';
-import { normAcr, hasText, noteText, blockText, visitText, OUTCOMES, clearOldVisitorDetails, withoutVisitorDetails, catBlocks, isEmptyBlock, buildPost as buildPostText, previousNote as previousNoteIn, newShiftCatOrder, planPhotoExport } from './logic.js';
+import { normAcr, hasText, noteText, blockText, visitText, OUTCOMES, clearOldVisitorDetails, withoutVisitorDetails, catBlocks, isEmptyBlock, catLabel, reportText, bestPhoto, buildPost as buildPostText, previousNote as previousNoteIn, newShiftCatOrder, planPhotoExport } from './logic.js';
 import { processImage, ocrCanvas } from './images.js';
 import { readText, parseSheet } from './ocr.js';
-import { transcribe, testKey, DEFAULT_MODEL } from './transcribe.js';
+import { transcribe, testKey, polishNotes, DEFAULT_MODEL } from './transcribe.js';
 
 const DEFAULT_PHRASES = [
   'Played with the wand toy', 'Played with the noodle', 'Gave dry treats', 'Gave wet food',
@@ -26,7 +26,7 @@ const sortShifts = () => S.shifts.sort((a, b) => b.date.localeCompare(a.date) ||
 const curShift = () => S.shifts.find((s) => s.id === S.curId) || S.shifts[0] || null;
 const saveShift = (s) => db.put('shifts', s);
 const saveCat = (c) => db.put('cats', c);
-const nameOf = (b) => S.cats.get(b.catId)?.name || 'Unknown cat';
+const nameOf = (b) => catLabel(S.cats.get(b.catId));
 
 async function load() {
   const [cats, shifts, settings, cur] = await Promise.all([
@@ -93,15 +93,16 @@ async function ensureCat({ name, acr }) {
   if (m) {
     cat = m.cat;
     if (m.how === 'name' && normAcr(acr) && normAcr(cat.acr) !== normAcr(acr)) {
-      if (cat.acr && !confirm(`There is already a cat named ${cat.name} with ACR ${cat.acr}. Is this the same cat?\n\nOK = same cat (update the ACR)\nCancel = a different cat`)) {
+      if (cat.acr && !confirm(`There is already a cat named ${catLabel(cat)} with ACR ${cat.acr}. Is this the same cat?\n\nOK = same cat (update the ACR)\nCancel = a different cat`)) {
         cat = null;
       } else if (cat) cat.acr = normAcr(acr);
     }
     if (cat && cat.status === 'gone') {
       cat.status = 'active';
-      toast(`${cat.name} is back`);
+      toast(`${catLabel(cat)} is back`);
     }
   }
+  if (cat && !cat.name && name.trim()) cat.name = name.trim();
   if (!cat) cat = { id: uid(), name: name.trim(), acr: normAcr(acr), status: 'active', createdAt: Date.now() };
   S.cats.set(cat.id, cat);
   await saveCat(cat);
@@ -110,9 +111,9 @@ async function ensureCat({ name, acr }) {
 
 async function addPhotos(files, { catId, shiftId, kind }) {
   for (const f of files) {
-    const { full, thumb } = await processImage(f, kind === 'sheet' ? 1200 : kind === 'notes' ? 2000 : 1600);
+    const { full, thumb, score } = await processImage(f, kind === 'sheet' ? 1200 : kind === 'notes' ? 2000 : 1600);
     await db.put('photos', {
-      id: uid(), catId, shiftId, kind, blob: full, thumb, createdAt: Date.now(), exported: false,
+      id: uid(), catId, shiftId, kind, blob: full, thumb, score, createdAt: Date.now(), exported: false,
       ...(kind === 'notes' ? { status: 'waiting', error: '' } : {}),
     });
   }
@@ -133,39 +134,56 @@ function pickFiles({ capture, multiple }, cb) {
 
 // ---------- handwriting transcription (optional, Gemini) ----------
 let transcribing = false;
+let transcribeAgain = false; // a photo arrived while another was being read
 const notesChanged = () => document.dispatchEvent(new Event('notes-updated'));
 const transcriptionReady = () => !!(S.settings.geminiOn && S.settings.geminiKey);
 
 async function transcribeQueue({ retryFailed = false } = {}) {
-  if (transcribing || !transcriptionReady()) return;
+  if (!transcriptionReady()) return;
+  if (transcribing) {
+    transcribeAgain = true;
+    return;
+  }
   transcribing = true;
   try {
-    const todo = (await db.all('photos')).filter((p) => p.kind === 'notes' && p.blob && (['waiting', 'reading'].includes(p.status) || (retryFailed && p.status === 'failed')));
-    for (const p of todo) {
-      await db.put('photos', { ...p, status: 'reading', error: '' });
-      notesChanged();
-      try {
-        const text = await transcribe({ blob: p.blob, key: S.settings.geminiKey, model: S.settings.geminiModel || DEFAULT_MODEL, today: dateKey() });
-        const sh = S.shifts.find((x) => x.id === p.shiftId);
-        const b = sh?.blocks.find((x) => x.type === 'cat' && x.catId === p.catId);
-        if (b && text) {
-          b.sheetText = b.sheetText?.trim() ? `${b.sheetText.trimEnd()}\n${text}` : text;
-          await saveShift(sh);
-        }
-        await db.put('photos', { ...p, status: 'done', error: text ? '' : 'No handwriting found in this photo.' });
-      } catch (e) {
-        if (e.offline) {
-          await db.put('photos', { ...p, status: 'waiting', error: 'No connection. It will be read when you are back online.' });
-          notesChanged();
-          break;
-        }
-        await db.put('photos', { ...p, status: 'failed', error: e.message });
-      }
-      notesChanged();
-    }
+    let online = true;
+    let retry = retryFailed;
+    do {
+      transcribeAgain = false;
+      online = await transcribeWaiting(retry);
+      retry = false;
+    } while (online && transcribeAgain);
   } finally {
     transcribing = false;
   }
+}
+
+// Returns false when there is no connection.
+async function transcribeWaiting(retryFailed) {
+  const todo = (await db.all('photos')).filter((p) => p.kind === 'notes' && p.blob && (['waiting', 'reading'].includes(p.status) || (retryFailed && p.status === 'failed')));
+  for (const p of todo) {
+    await db.put('photos', { ...p, status: 'reading', error: '' });
+    notesChanged();
+    try {
+      const text = await transcribe({ blob: p.blob, key: S.settings.geminiKey, model: S.settings.geminiModel || DEFAULT_MODEL, today: dateKey() });
+      const sh = S.shifts.find((x) => x.id === p.shiftId);
+      const b = sh?.blocks.find((x) => x.type === 'cat' && x.catId === p.catId);
+      if (b && text) {
+        b.sheetText = b.sheetText?.trim() ? `${b.sheetText.trimEnd()}\n${text}` : text;
+        await saveShift(sh);
+      }
+      await db.put('photos', { ...p, status: 'done', error: text ? '' : 'No handwriting found in this photo.' });
+    } catch (e) {
+      if (e.offline) {
+        await db.put('photos', { ...p, status: 'waiting', error: 'No connection. It will be read when you are back online.' });
+        notesChanged();
+        return false;
+      }
+      await db.put('photos', { ...p, status: 'failed', error: e.message });
+    }
+    notesChanged();
+  }
+  return true;
 }
 
 // ---------- layout ----------
@@ -188,6 +206,16 @@ function overlay(...kids) {
   return o;
 }
 
+// One picture per cat for the lists. Thumbnails are never removed by clean-up, so it stays.
+async function catPictures() {
+  const byCat = new Map();
+  for (const p of await db.all('photos')) byCat.set(p.catId, [...(byCat.get(p.catId) || []), p]);
+  return (catId) => {
+    const p = bestPhoto(byCat.get(catId) || [], S.cats.get(catId)?.photoId);
+    return p ? h('img.avatar', { src: objURL(p.thumb), alt: '' }) : null;
+  };
+}
+
 async function viewPhoto(p, onChange) {
   const o = overlay();
   const close = () => o.remove();
@@ -197,6 +225,16 @@ async function viewPhoto(p, onChange) {
     p.blob ? null : h('div.mute', {}, 'Full-size copy was cleared; showing thumbnail'),
     h('div.row', {},
       h('button', { onclick: close }, 'Close'),
+      p.kind === 'cat' && S.cats.get(p.catId) ? h('button', {
+        onclick: async () => {
+          const c = S.cats.get(p.catId);
+          c.photoId = p.id;
+          await saveCat(c);
+          close();
+          toast('Set as this cat’s picture');
+          onChange?.();
+        },
+      }, 'Use as cat’s picture') : null,
       h('button.danger', {
         onclick: async () => {
           if (!confirm('Delete this photo?')) return;
@@ -251,13 +289,15 @@ async function Home() {
       h('button', { onclick: addVisit }, '+ Visit')),
   );
   if (!sh.blocks.length) page.append(h('p.mute', {}, 'No cats yet. Scan a kennel sheet to add the first one.'));
+  const picture = await catPictures();
   for (const b of sh.blocks) {
     if (b.type === 'cat') {
       const c = S.cats.get(b.catId);
       page.append(h('div.card.tap', { onclick: () => nav(`#/cat/${b.id}`) },
         h('div.row', {},
+          picture(b.catId),
           h('div.grow', {}, h('span.name', {}, nameOf(b)),
-            c?.acr ? h('span.mute', {}, ` · ACR ${c.acr}`) : null,
+            c?.name && c.acr ? h('span.mute', {}, ` · ACR ${c.acr}`) : null,
             b.flag ? h('span.badge.flag', {}, 'flag') : null,
             c?.status === 'gone' ? h('span.badge.gone', {}, c.adoptedOn ? 'adopted' : 'gone') : null,
             count.get(b.catId) ? h('span.badge', {}, `📷 ${count.get(b.catId)}`) : null),
@@ -279,9 +319,14 @@ async function Home() {
 async function addCatManually() {
   const sh = curShift();
   if (!sh) return;
-  const name = (prompt('Cat’s name?') || '').trim();
-  if (!name) return;
-  const acr = prompt('ACR number (optional)') || '';
+  const typed = prompt('Cat’s name? (leave blank if it has none)');
+  if (typed === null) return;
+  const name = typed.trim();
+  const acr = prompt(name ? 'ACR number (optional)' : 'ACR number') || '';
+  if (!name && !normAcr(acr)) {
+    alert('Enter a name or an ACR number.');
+    return;
+  }
   const cat = await ensureCat({ name, acr });
   const b = await addToShift(sh, cat);
   nav(`#/cat/${b.id}`);
@@ -348,7 +393,7 @@ async function VisitPage(blockId) {
   const chipBox = h('div.chips');
   const search = h('input', { type: 'text', placeholder: 'Search cats to add' });
   const outcomeBox = h('div');
-  const catName = (id) => S.cats.get(id)?.name || 'Unknown cat';
+  const catName = (id) => catLabel(S.cats.get(id));
   const drawViewed = () => viewedBox.replaceChildren(...b.viewed.map((v) => {
     const r = h('input', { type: 'text', value: v.reaction || '', placeholder: 'Reaction (e.g. loved her, cat was shy)' });
     r.oninput = () => { v.reaction = r.value; changed(); };
@@ -361,9 +406,9 @@ async function VisitPage(blockId) {
   }));
   const drawChips = () => {
     const q = search.value.trim().toLowerCase();
-    const list = [...S.cats.values()].filter((c) => c.status !== 'gone' && !b.viewed.some((v) => v.catId === c.id) && (!q || c.name.toLowerCase().includes(q)))
-      .sort((a, c) => a.name.localeCompare(c.name));
-    chipBox.replaceChildren(...list.map((c) => h('button.chip', { onclick: () => { b.viewed.push({ catId: c.id, reaction: '' }); drawAll(); changed(); } }, `+ ${c.name}`)));
+    const list = [...S.cats.values()].filter((c) => c.status !== 'gone' && !b.viewed.some((v) => v.catId === c.id) && (!q || catLabel(c).toLowerCase().includes(q)))
+      .sort((a, c) => catLabel(a).localeCompare(catLabel(c)));
+    chipBox.replaceChildren(...list.map((c) => h('button.chip', { onclick: () => { b.viewed.push({ catId: c.id, reaction: '' }); drawAll(); changed(); } }, `+ ${catLabel(c)}`)));
     if (!list.length) chipBox.append(h('span.mute', {}, 'No more cats to add'));
   };
   search.oninput = drawChips;
@@ -372,7 +417,7 @@ async function VisitPage(blockId) {
     const pool = b.viewed.length ? b.viewed.map((v) => S.cats.get(v.catId)).filter(Boolean) : [...S.cats.values()].filter((c) => c.status !== 'gone');
     const sel = h('select', { onchange: async () => { b.outcomeCatId = sel.value; await syncAdoption(sh, b); drawOutcome(); changed(); } },
       h('option', { value: '' }, b.outcome === 'adopted' ? '— which cat was adopted? —' : '— which cat? (optional) —'),
-      pool.map((c) => h('option', { value: c.id, selected: c.id === b.outcomeCatId }, c.name)));
+      pool.map((c) => h('option', { value: c.id, selected: c.id === b.outcomeCatId }, catLabel(c))));
     outcomeBox.replaceChildren(
       h('div.chips', {}, Object.entries(OUTCOMES).map(([k, label]) => h('button.chip', {
         'data-outcome': k, style: b.outcome === k ? 'background:var(--accent);color:var(--accent-ink)' : '',
@@ -459,7 +504,7 @@ async function CatPage(blockId) {
   const prev = previousNote(sh, cat.id);
   const photoRow = h('div.photos');
   const loadPhotos = async () => {
-    const ps = (await db.byIndex('photos', 'shiftId', sh.id)).filter((p) => p.catId === cat.id && p.kind === 'cat');
+    const ps = (await db.byIndex('photos', 'shiftId', sh.id)).filter((p) => p.catId === cat.id && p.kind === 'cat').sort((a, c) => a.createdAt - c.createdAt); // in the order taken
     photoRow.replaceChildren(...ps.map((p) => h('img', { src: objURL(p.thumb), onclick: () => viewPhoto(p, loadPhotos) })));
     if (!ps.length) photoRow.append(h('span.mute', {}, 'No photos yet'));
   };
@@ -477,11 +522,25 @@ async function CatPage(blockId) {
   });
   const nameIn = h('input', { type: 'text', value: cat.name });
   const acrIn = h('input', { type: 'text', value: cat.acr, placeholder: 'ACR number' });
-  nameIn.onchange = async () => { if (nameIn.value.trim()) { cat.name = nameIn.value.trim(); await saveCat(cat); } };
-  acrIn.onchange = async () => { cat.acr = normAcr(acrIn.value); await saveCat(cat); };
+  // A cat needs a name or an ACR number; either one can be blank if the other is there.
+  const retitle = () => { const t = page.querySelector('h1'); if (t) t.textContent = catLabel(cat); };
+  nameIn.onchange = async () => {
+    const v = nameIn.value.trim();
+    if (!v && !cat.acr) { nameIn.value = cat.name; return; }
+    cat.name = v;
+    await saveCat(cat);
+    retitle();
+  };
+  acrIn.onchange = async () => {
+    const v = normAcr(acrIn.value);
+    if (!v && !cat.name) { acrIn.value = cat.acr; return; }
+    cat.acr = v;
+    await saveCat(cat);
+    retitle();
+  };
 
   page.append(
-    top(cat.name, '#/', h('button.small', { onclick: () => { note._save.flush(); short._save.flush(); sheetView(b.short || noteText(b)); } }, 'Sheet view')),
+    top(catLabel(cat), '#/', h('button.small', { onclick: () => { note._save.flush(); short._save.flush(); sheetView(b.short || noteText(b)); } }, 'Sheet view')),
     prev ? h('div.last', {}, h('b', {}, `Last time · ${fmtDate(prev.date, { month: 'short', day: 'numeric' })}`), prev.text) : null,
     h('div.btns', {}, h('button.primary', { onclick: () => addNotesPhoto() }, '✍️ Photo of my notes')),
     notesPhotos.length ? h('div.photos', {}, notesPhotos.map((p) => h('div.nphoto', {},
@@ -509,7 +568,7 @@ async function CatPage(blockId) {
       h('button', { onclick: () => nav(`#/catinfo/${cat.id}`) }, 'History'),
       h('button.danger', {
         onclick: async () => {
-          if (!confirm(`Mark ${cat.name} as gone (adopted or transferred)? They won’t be added to future shifts.`)) return;
+          if (!confirm(`Mark ${catLabel(cat)} as gone (adopted or transferred)? They won’t be added to future shifts.`)) return;
           cat.status = 'gone';
           await saveCat(cat);
           if (!hasText(b)) { sh.blocks = sh.blocks.filter((x) => x !== b); await saveShift(sh); }
@@ -560,7 +619,7 @@ async function ScanPage() {
     const status = h('div.mute');
     const refresh = () => {
       const m = findCat(acr.value, name.value);
-      status.textContent = m ? `Known cat: ${m.cat.name}${m.cat.status === 'gone' ? ' (marked gone, will be reactivated)' : ''}` : 'New cat';
+      status.textContent = m ? `Known cat: ${catLabel(m.cat)}${m.cat.status === 'gone' ? ' (marked gone, will be reactivated)' : ''}` : 'New cat';
     };
     acr.oninput = name.oninput = refresh;
     refresh();
@@ -570,14 +629,14 @@ async function ScanPage() {
     body.append(
       parsed.candidates?.length > 1 ? h('div.chips', {}, h('span.mute', {}, 'Other numbers found:'), parsed.candidates.slice(1).map((c) => h('button.chip', { onclick: () => { acr.value = c; refresh(); } }, c))) : null,
       h('label', {}, 'ACR number (check it matches the sheet)'), acr,
-      h('label', {}, 'Name'), name, status,
+      h('label', {}, 'Name (leave blank if the cat has none)'), name, status,
       h('div.btns', {},
         h('button.primary', {
           onclick: async () => {
             const found = findCat(acr.value, name.value);
             const nm = name.value.trim() || found?.cat.name;
-            if (!nm) { alert('Please type the cat’s name (the portal uses names).'); return; }
-            const cat = await ensureCat({ name: nm, acr: acr.value });
+            if (!nm && !normAcr(acr.value)) { alert('Please type a name or an ACR number.'); return; }
+            const cat = await ensureCat({ name: nm || '', acr: acr.value });
             const b = await addToShift(sh, cat);
             if (sheetFile) await addPhotos([sheetFile], { catId: cat.id, shiftId: sh.id, kind: 'sheet' });
             nav(`#/cat/${b.id}`);
@@ -637,6 +696,51 @@ async function ReviewPage() {
     notesWaiting.length && transcriptionReady() ? h('button.small', { style: 'margin-top:8px', onclick: async () => { toast('Reading…'); await transcribeQueue({ retryFailed: true }); render({ keepScroll: true }); } }, 'Transcribe now') : null,
     skipped.length ? h('div.mute', {}, `No note yet: ${skipped.map(nameOf).join(', ')}`) : null));
 
+  const fleshable = included.filter((b) => b.type !== 'visit' || (b.text || '').trim() || (b.viewed || []).length);
+  const fleshed = fleshable.filter((b) => b.polished && b.polishedFrom === blockText(b, S.cats));
+  page.append(h('h2', {}, 'Flesh out my notes (optional)'));
+  if (!transcriptionReady()) {
+    page.append(h('p.mute', {}, 'To turn bullet points into full sentences, add your Gemini key and switch Gemini on in Settings.'));
+  } else {
+    const go = h('button.full', {
+      disabled: !fleshable.length,
+      onclick: async () => {
+        go.disabled = true;
+        go.textContent = 'Writing…';
+        // Visitors' private details are never part of a block's report text.
+        const entries = fleshable.map((b) => ({ id: b.id, label: b.type === 'cat' ? nameOf(b) : 'general', text: blockText(b, S.cats) }));
+        try {
+          const out = await polishNotes({ entries, key: S.settings.geminiKey, model: S.settings.geminiModel || DEFAULT_MODEL });
+          for (const b of fleshable) {
+            if (!out.has(b.id)) continue;
+            b.polished = out.get(b.id);
+            b.polishedFrom = entries.find((e) => e.id === b.id).text;
+          }
+          await saveShift(sh);
+          render({ keepScroll: true });
+        } catch (e) {
+          alert(e.offline ? 'No connection. Your own notes are still in the report.' : e.message);
+          go.disabled = false;
+          go.textContent = 'Flesh out my notes';
+        }
+      },
+    }, fleshed.length ? 'Flesh out again' : 'Flesh out my notes');
+    page.append(h('p.mute', {}, 'Sends this shift’s notes and cat names to Google’s Gemini (never visitors’ names or contacts). Check each one: it should say nothing you didn’t.'), go);
+    for (const b of fleshed) {
+      const ta = textEditor(b, sh, { field: 'polished' });
+      ta.addEventListener('input', () => { const pre = page.querySelector('pre.out'); if (pre) pre.textContent = buildPost(sh); });
+      page.append(h('div.card', {}, h('div.name', {}, b.type === 'cat' ? nameOf(b) : b.type === 'visit' ? 'Adoption visit' : 'Other note'),
+        h('div.mute', {}, `Your notes: ${blockText(b, S.cats)}`), ta));
+    }
+    if (fleshed.length) page.append(h('button.small', {
+      onclick: async () => {
+        for (const b of fleshed) { delete b.polished; delete b.polishedFrom; }
+        await saveShift(sh);
+        render({ keepScroll: true });
+      },
+    }, 'Use my own words instead'));
+  }
+
   page.append(h('h2', {}, 'Order'));
   included.forEach((b, i) => {
     const move = async (d) => {
@@ -654,7 +758,7 @@ async function ReviewPage() {
   page.append(
     h('h2', {}, 'Step 1 · Paste the report'),
     post ? h('pre.out', {}, post) : h('p.mute', {}, 'Nothing to copy yet. Write some notes first.'),
-    h('button.primary.full', { disabled: !post, onclick: async () => toast((await copyText(post)) ? 'Report copied' : 'Copy failed, select the text and copy it') }, 'Copy report'),
+    h('button.primary.full', { disabled: !post, onclick: async () => toast((await copyText(buildPost(sh))) ? 'Report copied' : 'Copy failed, select the text and copy it') }, 'Copy report'),
     h('h2', {}, 'Step 2 · Send the photos'),
     h('p.mute', {}, 'Choose “Save to Files” in the share sheet, then pick that folder in the portal’s photo uploader. Files are numbered in the same order as the report. They never go to your Photos library.'),
     h('button.primary.full', { disabled: !withFull.length, onclick: () => exportPhotos(sh, included, withFull) }, `Send ${withFull.length} ${withFull.length === 1 ? 'photo' : 'photos'}`),
@@ -693,13 +797,14 @@ async function exportPhotos(sh, included, photos) {
 
 async function CatsPage() {
   const page = h('div.page', {}, top('Cats'));
+  const picture = await catPictures();
   const q = h('input', { type: 'text', placeholder: 'Search by name or ACR' });
   const list = h('div');
   const draw = () => {
     const s = q.value.trim().toLowerCase();
-    const cats = [...S.cats.values()].filter((c) => !s || c.name.toLowerCase().includes(s) || normAcr(c.acr).includes(normAcr(s) || '~~')).sort((a, b) => a.name.localeCompare(b.name));
+    const cats = [...S.cats.values()].filter((c) => !s || catLabel(c).toLowerCase().includes(s) || normAcr(c.acr).includes(normAcr(s) || '~~')).sort((a, b) => catLabel(a).localeCompare(catLabel(b)));
     list.replaceChildren(...cats.map((c) => h('div.card.tap', { onclick: () => nav(`#/catinfo/${c.id}`) },
-      h('span.name', {}, c.name), c.acr ? h('span.mute', {}, ` · ACR ${c.acr}`) : null, c.status === 'gone' ? h('span.badge', {}, 'gone') : null)));
+      h('div.row', {}, picture(c.id), h('div', {}, h('span.name', {}, catLabel(c)), c.name && c.acr ? h('span.mute', {}, ` · ACR ${c.acr}`) : null, c.status === 'gone' ? h('span.badge', {}, 'gone') : null)))));
     if (!cats.length) list.append(h('p.mute', {}, 'No cats found.'));
   };
   q.oninput = draw;
@@ -711,7 +816,7 @@ async function CatsPage() {
 async function CatInfoPage(catId) {
   const cat = S.cats.get(catId);
   if (!cat) return h('div.page', {}, top('Not found', '#/cats'));
-  const page = h('div.page', {}, top(cat.name, '#/cats'));
+  const page = h('div.page', {}, top(catLabel(cat), '#/cats'));
   const sh = curShift();
   page.append(h('div.mute', {}, `${cat.acr ? 'ACR ' + cat.acr + ' · ' : ''}${cat.status === 'gone' ? (cat.adoptedOn ? 'Adopted ' + fmtDate(cat.adoptedOn, { month: 'short', day: 'numeric', year: 'numeric' }) : 'Gone (adopted or transferred)') : 'Active'}`));
   const btns = h('div.btns');
@@ -783,15 +888,23 @@ async function SettingsPage() {
     h('h2', {}, 'Visitor privacy'),
     h('label', {}, 'Clear visitors’ names and contact details after this many days (0 = never)'), clearDays,
     h('h2', {}, 'Handwriting (optional)'),
-    h('p.mute', {}, 'Photograph the notes you wrote on the kennel sheet and have Google’s Gemini turn the newest entry into text. Only those notes photos are sent to Google, using your own key from Google AI Studio. The key stays on this phone. Leave this off to keep everything on the phone.'),
-    h('label.row', { style: 'color:var(--ink)' }, gOn, 'Read handwritten notes with Gemini'),
+    h('p.mute', {}, 'Have Google’s Gemini turn the newest handwritten entry in a notes photo into text, and flesh out your bullet points on the Finish screen. Only those notes photos, and the notes you choose to flesh out, are sent to Google, using your own key from Google AI Studio. The key stays on this phone. Leave this off to keep everything on the phone.'),
+    h('label.row', { style: 'color:var(--ink)' }, gOn, 'Use Gemini (read my handwriting, flesh out my notes)'),
     h('label', {}, 'Gemini API key'), gKey,
     h('label', {}, 'Model (leave blank for the default)'), gModel,
     h('div.btns', {}, h('button', {
       onclick: async () => {
         await saveSettings();
         if (!gKey.value.trim()) { alert('Paste your Gemini key first.'); return; }
-        try { await testKey({ key: gKey.value.trim(), model: gModel.value.trim() || DEFAULT_MODEL }); toast('Key works'); }
+        try {
+          await testKey({ key: gKey.value.trim(), model: gModel.value.trim() || DEFAULT_MODEL });
+          toast('Key works');
+          // A working key does nothing until Gemini is switched on.
+          if (!gOn.checked && confirm('Key works. Switch Gemini on now, so your notes photos get read?')) {
+            gOn.checked = true;
+            await saveSettings();
+          }
+        }
         catch (e) { alert(e.offline ? 'No connection right now.' : e.message); }
       },
     }, 'Test key')),
@@ -877,6 +990,7 @@ async function render({ keepScroll } = {}) {
 
 window.addEventListener('hashchange', () => render());
 window.addEventListener('online', () => transcribeQueue());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) transcribeQueue(); });
 document.addEventListener('notes-updated', () => {
   if (!/^#\/(cat|review)/.test(location.hash)) return;
   const typing = ['TEXTAREA', 'INPUT'].includes(document.activeElement?.tagName);

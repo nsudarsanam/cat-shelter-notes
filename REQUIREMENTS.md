@@ -9,7 +9,7 @@ A requirement that isn't built yet is marked `(not built yet)` and must have a `
 
 ## Notes and report
 - **R1** Each cat has its own note box. Notes save automatically and survive closing/reloading the app.
-- **R2** The shift report is `Name - note` paragraphs separated by blank lines, with other (general) notes in between. Cats with no note are left out.
+- **R2** The shift report is `Name - note` paragraphs (`ACR 123 - note` for a cat with no name) separated by blank lines, with other (general) notes in between. Cats with no note are left out.
 - **R3** The order of items in the report can be changed, and exported photos follow the same order.
 - **R4** "Copy report" puts exactly the report text on the clipboard; it is disabled when there is nothing to copy.
 - **R5** The cat's note from the most recent earlier shift is shown above the note box.
@@ -20,10 +20,10 @@ A requirement that isn't built yet is marked `(not built yet)` and must have a `
 - **R10** Other notes (not about one cat) can be added, edited and deleted. One left empty is not kept.
 
 ## Cats and scanning
-- **R11** Cats are identified by name; the ACR number is optional. Name and ACR can be edited, and edits show in the report.
+- **R11** A cat has a name, an ACR number, or both; where there is no name, the ACR number is shown instead everywhere. Name and ACR can be edited, and edits show in the report.
 - **R12** Scanning a kennel sheet reads the ACR number and name on the phone; the person confirms or edits them before the cat is used.
 - **R13** A scan recognises a known cat (by ACR, then by name), creates a new cat otherwise, asks when the name matches but the ACR differs, and reactivates a cat that was marked gone.
-- **R14** A new cat needs a name before it can be added.
+- **R14** A new cat needs a name or an ACR number before it can be added.
 - **R15** The kennel-sheet photo is kept with the cat (shown under History) and not mixed in with the cat's regular photos.
 - **R16** Cats can be added by hand with a name and optional ACR; adding an existing name does not create a duplicate.
 
@@ -44,17 +44,19 @@ A requirement that isn't built yet is marked `(not built yet)` and must have a `
 - **R26** Backup exports cats, shifts, settings and photo thumbnails, and restoring brings them back. The Gemini key is never put in a backup, and restoring keeps the key already on the phone.
 - **R27** After the first load the whole app, including reading kennel sheets, works with no internet.
 - **R42** A newly published version replaces the one installed on the phone (by the next time or two the app is opened with signal), without losing notes or offline use.
-- **R28** No data leaves the phone: the app makes no requests to any other site, except photos of handwritten notes sent to Gemini when the person has switched that on and added their own key (R36).
+- **R28** No data leaves the phone: the app makes no requests to any other site, except photos of handwritten notes sent to Gemini (and notes the person asks to have fleshed out, R43) when the person has switched that on and added their own key (R36).
 - **R29** A storage meter in Settings shows how much space photos use.
 - **R30** Notes and cats stay local to the device and the app code makes it possible to install on the iPhone home screen (web app manifest, icons).
 
 ## Handwritten notes
 - **R32** A cat has a "Photo of my notes" button that opens the camera. The photo is saved in the app with the cat and shift, shown apart from the cat's portrait photos, and never included when sending photos to the portal.
 - **R33** When transcription is switched on and a key is set, a notes photo is read by Gemini and only the newest handwritten entry is transcribed into the "From the sheet" box, which can be edited. The photo stays so the text can be checked against it. A second photo adds to the text; a photo with no handwriting adds nothing and says so.
-- **R34** With no signal a notes photo waits and is transcribed automatically when the connection returns, or when "Transcribe now" is tapped. If Gemini refuses (bad key, limit reached) the reason is shown and the photo can be retried.
+- **R34** With no signal a notes photo waits and is transcribed automatically when the connection returns, or when "Transcribe now" is tapped. If Gemini refuses (bad key, limit reached) the reason is shown and the photo can be retried. No photo is skipped or left stuck: requests time out, photos taken while another is being read are picked up, and waiting ones are retried when the app is reopened. A successful "Test key" offers to switch Gemini on.
 - **R35** A cat's note is the "From the sheet" text followed by the "Extra notes" the person types or dictates. The report, previews, history and Sheet view use both, and the Finish screen warns about notes still waiting to be transcribed.
-- **R36** Transcription is off until the person turns it on and adds their own Gemini key in Settings (with a Test key button). The key stays on the phone, is sent only in a request header to Google, and never in a web address. No key is ever stored in the project files or its history (a test scans for Google API keys). Only notes photos are sent: never kennel-sheet scans or cat photos.
+- **R36** Transcription is off until the person turns it on and adds their own Gemini key in Settings (with a Test key button). The key stays on the phone, is sent only in a request header to Google, and never in a web address. No key is ever stored in the project files or its history (a test scans for Google API keys). The only photos sent are notes photos: never kennel-sheet scans or cat photos.
 - **R37** "Clear sent photos" also removes the full-size copy of notes photos that have been transcribed, keeping their thumbnails; notes photos still waiting are kept.
+- **R43** On the Finish screen, "Flesh out my notes" turns rough bullet points into readable paragraphs with Gemini, using only facts in the notes. The person can edit each one or go back to their own words; their notes are never overwritten, and a paragraph is dropped if the note changes afterwards. Visitors' private details are never sent.
+- **R44** Each cat shows a picture in the lists: the sharpest of its photos, or the one the person picks. Its thumbnail survives the automatic photo clean-up.
 
 ## Adoption visits
 - **R31** An adoption visit can be logged from the shift list: the visitor's details (private), the cats they looked at each with a short reaction, an outcome (just looking, may come back, application started, adopted) and notes for the report. Visits can be edited and deleted. One left completely empty is not kept.

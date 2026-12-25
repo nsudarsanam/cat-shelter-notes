@@ -278,3 +278,143 @@ test('[R37] Clear sent photos drops full-size copies of transcribed notes photos
   assert.ok(byId.wait.blob, 'a note still waiting to be read keeps its photo');
   await app.done();
 });
+
+// ---------- nothing left on "waiting" ----------
+test('[R34] a photo taken while another is being read is not left waiting', async () => {
+  const app = await env.open();
+  let release;
+  const slow = new Promise((r) => (release = r));
+  await mockGemini(app, async (n) => {
+    if (n === 1) await slow;
+    return say(`entry ${n}`);
+  });
+  await app.seed(oneCat({ settings: ON }));
+  await app.openCat('Pixel');
+  await takeNotesPhoto(app);
+  await app.page.waitForSelector('text=reading…');
+  await takeNotesPhoto(app);
+  await app.page.waitForFunction(() => document.querySelectorAll('.nphoto').length === 2);
+  release();
+  await waitSheet(app, 'entry 2');
+  assert.deepEqual((await app.dump('photos')).map((p) => p.status), ['done', 'done']);
+  await app.done();
+});
+
+test('[R34] a waiting photo is retried when the app is brought back to the front', async () => {
+  const app = await env.open();
+  let online = false;
+  await mockGemini(app, () => (online ? say('Back again.') : { abort: true }));
+  await app.seed(oneCat({ settings: ON }));
+  await app.openCat('Pixel');
+  await takeNotesPhoto(app);
+  await app.page.waitForSelector('text=No connection');
+  online = true;
+  await app.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await waitSheet(app, 'Back again.');
+  await app.done();
+});
+
+test('[R34] a successful Test key offers to switch Gemini on, which reads the waiting photos', async () => {
+  const app = await env.open();
+  await mockGemini(app, () => say('OK'));
+  await app.seed(oneCat({ settings: { geminiOn: false, geminiKey: '' } }));
+  await app.openCat('Pixel');
+  await takeNotesPhoto(app);
+  await app.page.waitForSelector('.nphoto img');
+  await app.nav('#/settings');
+  await app.page.fill('input[type=password]', KEY);
+  await app.page.click('text=Test key');
+  await app.page.waitForFunction(() => document.querySelector('input[type=checkbox]').checked);
+  assert.match(app.dialogs.at(-1), /Switch Gemini on/);
+  await app.settle();
+  assert.equal((await app.dump('photos'))[0].status, 'done');
+  await app.done();
+});
+
+// ---------- fleshing out notes ----------
+const polishReply = (map) => say(JSON.stringify(Object.entries(map).map(([id, text]) => ({ id, text }))));
+const bullets = (settings) => ({
+  cats: [A],
+  shifts: [{ id: 's1', date: day(1), blocks: [
+    { catId: 'a', text: '- ate well\n- played' },
+    { type: 'visit', name: 'Jane Private', contact: 'jane@example.com', household: 'secret dog', viewed: [{ catId: 'a', reaction: 'liked' }], outcome: 'looking' },
+  ] }],
+  settings,
+});
+
+test('[R43] bullet points are fleshed out for the report, editable, and the original notes are kept', async () => {
+  const app = await env.open();
+  const calls = await mockGemini(app, () => polishReply({ 's1-b0': 'Pixel ate well and we played.', nonsense: 'ignored' }));
+  await app.seed(bullets(ON));
+  await app.nav('#/review');
+  await app.page.click('button:has-text("Flesh out my notes")');
+  await app.page.waitForSelector('textarea[data-field="polished"]');
+  assert.match(await app.page.textContent('pre.out'), /^Pixel - Pixel ate well and we played\.\n\nA PA came in/);
+  const sent = JSON.stringify(calls[0].body);
+  for (const secret of ['Jane', 'example.com', 'secret dog']) assert.ok(!sent.includes(secret), `${secret} was sent`);
+  assert.match(sent, /Never add, guess or embellish/);
+  assert.equal((await app.dump('shifts'))[0].blocks[0].text, '- ate well\n- played', 'own notes untouched');
+
+  await app.page.fill('textarea[data-field="polished"]', 'My edit.');
+  await app.settle();
+  await app.page.click('text=Copy report');
+  assert.match(await app.page.evaluate(() => navigator.clipboard.readText()), /^Pixel - My edit\./);
+
+  await app.page.click('text=Use my own words instead');
+  await app.page.waitForFunction(() => document.querySelector('pre.out').textContent.startsWith('Pixel - - ate well'));
+  await app.done();
+});
+
+test('[R43] changing a note drops the old fleshed-out version', async () => {
+  const app = await env.open();
+  await mockGemini(app, () => polishReply({ 's1-b0': 'Old paragraph.' }));
+  await app.seed(bullets(ON));
+  await app.nav('#/review');
+  await app.page.click('button:has-text("Flesh out my notes")');
+  await app.page.waitForSelector('textarea[data-field="polished"]');
+  await app.openCat('Pixel');
+  await app.writeNote('- hissed today');
+  assert.match(await app.report(), /^Pixel - - hissed today/);
+  await app.done();
+});
+
+test('[R43] without a key nothing is sent and the button is not offered', async () => {
+  const app = await env.open();
+  const calls = await mockGemini(app, () => say('[]'));
+  await app.seed(bullets({}));
+  await app.nav('#/review');
+  assert.equal(await app.page.locator('button:has-text("Flesh out")').count(), 0);
+  assert.equal(calls.length, 0);
+  await app.done();
+});
+
+test('[R44] each cat shows a picture: the sharpest, or the one picked', async () => {
+  const app = await env.open();
+  await app.seed(oneCat());
+  await app.openCat('Pixel');
+  await app.chooseFile('text=Take photo', await app.image(['SHARP DETAIL', 'MORE DETAIL', 'EVEN MORE']));
+  await app.page.waitForSelector('.photos img');
+  await app.chooseFile('text=Take photo', await app.image([], { color: '#888888' }));
+  await app.page.waitForFunction(() => document.querySelectorAll('.photos img').length === 2);
+  const [first, second] = (await app.dump('photos')).sort((a, b) => a.createdAt - b.createdAt);
+  assert.ok(first.score > second.score, 'detailed photo scores as sharper');
+  await app.nav('#/');
+  assert.equal(await app.page.locator('.card.tap img.avatar').count(), 1);
+  await app.openCat('Pixel');
+  await app.page.click('.photos img >> nth=1');
+  await app.page.click('text=Use as cat’s picture');
+  await app.settle();
+  assert.equal((await app.dump('cats'))[0].photoId, second.id);
+  await app.nav('#/cats');
+  assert.equal(await app.page.locator('.card.tap img.avatar').count(), 1);
+  await app.done();
+});
+
+test('[R44] [R25] the picture survives the automatic clean-up', async () => {
+  const app = await env.open();
+  await app.seed({ ...oneCat({ settings: { keepWeeks: 4 } }), photos: [{ id: 'p', catId: 'a', shiftId: 's1', createdAt: 1 }] });
+  assert.equal((await app.dump('photos'))[0].blob, null);
+  await app.nav('#/cats');
+  assert.equal(await app.page.locator('img.avatar').count(), 1);
+  await app.done();
+});

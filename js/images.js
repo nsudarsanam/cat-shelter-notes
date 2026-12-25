@@ -24,6 +24,23 @@ function draw(img, max) {
   return c;
 }
 
+// Higher means sharper (variance of the edges). Used to pick each cat's picture.
+function sharpness(c) {
+  const { width: w, height: h } = c;
+  const d = c.getContext('2d').getImageData(0, 0, w, h).data;
+  const g = new Float32Array(w * h);
+  for (let i = 0; i < g.length; i++) g[i] = (d[i * 4] * 299 + d[i * 4 + 1] * 587 + d[i * 4 + 2] * 114) / 1000;
+  let sum = 0, sq = 0, n = 0;
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      const v = 4 * g[i] - g[i - 1] - g[i + 1] - g[i - w] - g[i + w];
+      sum += v; sq += v * v; n++;
+    }
+  }
+  return n ? sq / n - (sum / n) ** 2 : 0;
+}
+
 const toBlob = (c, q) => new Promise((r) => c.toBlob(r, 'image/jpeg', q));
 
 export async function processImage(file, max = 1600) {
@@ -31,7 +48,7 @@ export async function processImage(file, max = 1600) {
   try {
     const full = await toBlob(draw(img, max), 0.8);
     const thumb = await toBlob(draw(img, 240), 0.7);
-    return { full, thumb };
+    return { full, thumb, score: sharpness(draw(img, 320)) };
   } finally {
     URL.revokeObjectURL(url);
   }
