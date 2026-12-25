@@ -7,7 +7,7 @@ A phone-first app for volunteer shift notes: write each cat's note once, then pa
 - Photos are taken inside the app and stored there (not in the iPhone Photos library), shrunk to keep the app small
 - **Finish shift** screen: copy the report (`Name - note` paragraphs), send numbered photos via the share sheet to Files, then clear them
 - **Handwriting (optional):** photograph the notes you wrote on the kennel sheet; with your own Gemini key (Settings) the newest entry is transcribed into the cat's "From the sheet" box, and you can add extra notes after it. Photos wait offline and are read when signal returns. Only notes photos are sent to Google, and only if you switch it on.
-- Kennel-paper "Sheet view" in large type, cat history, backup/restore
+- Cat history, backup/restore
 - All data stays on the phone (IndexedDB). No server, no account. The only exception is the optional handwriting feature above.
 
 ## Put it on your iPhone

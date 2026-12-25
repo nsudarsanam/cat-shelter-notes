@@ -86,7 +86,7 @@ test('[R38] an empty visit is not in the report', async () => {
   await app.done();
 });
 
-test('[R39] visitor name, contact and household stay out of the report, previews, Sheet view and backups', async () => {
+test('[R39] visitor name, contact and household stay out of the report, previews and backups', async () => {
   const app = await env.open();
   await app.seed(base([{ catId: 'a', text: 'Pixel note' }]));
   await newVisit(app);
@@ -104,11 +104,6 @@ test('[R39] visitor name, contact and household stay out of the report, previews
   await app.nav('#/');
   const home = await app.page.textContent('.page');
   for (const s of secrets) assert.ok(!home.includes(s), `shift list leaks ${s}`);
-  await app.page.click('.card.tap:has-text("Pixel")');
-  await app.page.click('text=Sheet view');
-  const sheet = await app.page.textContent('.sheetview');
-  for (const s of secrets) assert.ok(!sheet.includes(s), `sheet view leaks ${s}`);
-
   await app.nav('#/settings');
   await app.page.click('text=Export backup');
   await app.page.waitForFunction(() => window.__sharedFiles);

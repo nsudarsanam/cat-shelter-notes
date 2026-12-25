@@ -16,7 +16,7 @@ A requirement that isn't built yet is marked `(not built yet)` and must have a `
 - **R6** A progress count shows how many cats have notes.
 - **R7** Quick-insert phrases and people-name shortcuts add text to a note, and both lists can be customised in Settings.
 - **R8** A cat can be flagged for staff; flags show on the shift list and on the Finish screen.
-- **R9** "Sheet view" shows the kennel-paper text in large type: the short version if there is one, otherwise the note.
+- **R9** The app has no view or box for copying notes back onto the kennel paper: notes are written there first.
 - **R10** Other notes (not about one cat) can be added, edited and deleted. One left empty is not kept.
 
 ## Cats and scanning
@@ -52,7 +52,7 @@ A requirement that isn't built yet is marked `(not built yet)` and must have a `
 - **R32** A cat has a "Photo of my notes" button that opens the camera. The photo is saved in the app with the cat and shift, shown apart from the cat's portrait photos, and never included when sending photos to the portal.
 - **R33** When transcription is switched on and a key is set, a notes photo is read by Gemini and only the newest handwritten entry is transcribed into the "From the sheet" box, which can be edited. The photo stays so the text can be checked against it. A second photo adds to the text; a photo with no handwriting adds nothing and says so.
 - **R34** With no signal a notes photo waits and is transcribed automatically when the connection returns, or when "Transcribe now" is tapped. If Gemini refuses (bad key, limit reached) the reason is shown and the photo can be retried. No photo is skipped or left stuck: every read gives up after a time limit and says which step failed, photos taken while another is being read are picked up, and waiting ones are retried when the app is reopened. A successful "Test key" offers to switch Gemini on. Stored photos stay readable on iPhone Safari; one that can't be opened says to take it again.
-- **R35** A cat's note is the "From the sheet" text followed by the "Extra notes" the person types or dictates. The report, previews, history and Sheet view use both, and the Finish screen warns about notes still waiting to be transcribed.
+- **R35** A cat's note is the "From the sheet" text followed by the "Extra notes" the person types or dictates. The report, previews and history use both, and the Finish screen warns about notes still waiting to be transcribed.
 - **R36** Transcription is off until the person turns it on and adds their own Gemini key in Settings (with a Test key button). The key stays on the phone, is sent only in a request header to Google, and never in a web address. No key is ever stored in the project files or its history (a test scans for Google API keys). The only photos sent are notes photos: never kennel-sheet scans or cat photos.
 - **R37** "Clear sent photos" also removes the full-size copy of notes photos that have been transcribed, keeping their thumbnails; notes photos still waiting are kept.
 - **R45** The date and volunteer name that head a kennel-sheet entry are left out of the transcription and the report.
@@ -62,6 +62,6 @@ A requirement that isn't built yet is marked `(not built yet)` and must have a `
 ## Adoption visits
 - **R31** An adoption visit can be logged from the shift list: the visitor's details (private), the cats they looked at each with a short reaction, an outcome (just looking, may come back, application started, adopted) and notes for the report. Visits can be edited and deleted. One left completely empty is not kept.
 - **R38** A visit becomes one paragraph in the report, in order with the other items, built from the cats viewed, their reactions, the outcome and the notes. The visit screen previews it.
-- **R39** The visitor's name, contact and household notes are private: never in the report, previews or Sheet view, and not in backup files.
+- **R39** The visitor's name, contact and household notes are private: never in the report or previews, and not in backup files.
 - **R40** Choosing "Adopted" for a cat marks that cat gone and records the adoption date. Changing the outcome, or deleting the visit, brings the cat back.
 - **R41** Visitors' private details can be cleared automatically after a chosen number of days; the visit paragraph for the report is kept.

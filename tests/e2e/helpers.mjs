@@ -91,7 +91,7 @@ export class App {
       });
       const put = (store, v) => new Promise((res, rej) => { const t = db.transaction(store, 'readwrite'); t.objectStore(store).put(v); t.oncomplete = res; t.onerror = () => rej(t.error); });
       for (const c of cats) await put('cats', { status: 'active', acr: '', createdAt: 1, ...c });
-      for (const s of shifts) await put('shifts', { createdAt: 1, ...s, blocks: s.blocks.map((b, i) => ({ id: `${s.id}-b${i}`, type: 'cat', text: '', short: '', flag: false, ...b })) });
+      for (const s of shifts) await put('shifts', { createdAt: 1, ...s, blocks: s.blocks.map((b, i) => ({ id: `${s.id}-b${i}`, type: 'cat', text: '', flag: false, ...b })) });
       for (const p of photos) await put('photos', { kind: 'cat', exported: false, createdAt: Date.now(), ...p, blob: p.noBlob ? null : await blob(800, 600, '#789'), thumb: await blob(120, 90, '#789') });
       if (settings) await put('meta', { key: 'settings', value: settings });
       db.close();

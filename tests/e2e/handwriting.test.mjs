@@ -155,8 +155,6 @@ test('[R35] the note is the sheet text plus the extra notes, everywhere it is sh
   await app.openCat('Pixel');
   assert.equal(await app.page.inputValue(SHEET), 'Brushed him.');
   assert.equal(await app.page.inputValue(EXTRA), 'Also gave treats.');
-  await app.page.click('text=Sheet view');
-  assert.match(await app.page.textContent('.sheetview'), /Brushed him\. Also gave treats\./);
   await app.done();
 });
 

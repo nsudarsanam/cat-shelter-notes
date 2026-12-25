@@ -142,29 +142,6 @@ test('[R8] flagging a cat shows on the shift list and the Finish screen, and can
   await app.done();
 });
 
-test('[R9] Sheet view shows the short text, else the note, in large type', async () => {
-  const app = await env.open();
-  await app.seed({ cats: [A], shifts: [shift([{ catId: 'a' }])] });
-  await app.openCat('Pixel');
-  await app.page.click('text=Sheet view');
-  assert.equal((await app.page.textContent('.sheetview')).replace('Close', '').trim(), '(no note yet)');
-  await app.page.click('.sheetview .x');
-  await app.writeNote('The long note about Pixel.');
-  await app.page.click('text=Sheet view');
-  assert.match(await app.page.textContent('.sheetview'), /The long note about Pixel\./);
-  const size = await app.page.$eval('.sheetview', (el) => parseFloat(getComputedStyle(el).fontSize));
-  assert.ok(size >= 28, `large type, got ${size}px`);
-  await app.page.click('.sheetview .x');
-  await app.page.fill('textarea >> nth=1', 'Short version.');
-  await app.settle();
-  await app.page.click('text=Sheet view');
-  const text = await app.page.textContent('.sheetview');
-  assert.match(text, /Short version\./);
-  assert.doesNotMatch(text, /long note/);
-  assert.equal(await app.report(), 'Pixel - The long note about Pixel.', 'the short text is only for the kennel paper');
-  await app.done();
-});
-
 test('[R10] other notes can be added, edited and deleted', async () => {
   const app = await env.open();
   await app.seed({ cats: [A], shifts: [shift([{ catId: 'a', text: 'cat note' }])] });
@@ -183,5 +160,15 @@ test('[R10] other notes can be added, edited and deleted', async () => {
   await app.page.click('text=Delete note');
   await app.page.waitForSelector('text=Scan kennel sheet'); // back on the shift list
   assert.equal(await app.report(), 'Pixel - cat note');
+  await app.done();
+});
+
+test('[R9] the cat page has no sheet view or kennel-paper box', async () => {
+  const app = await env.open();
+  await app.seed({ cats: [{ id: 'a', name: 'Pixel', acr: '', status: 'active' }], shifts: [{ id: 's1', date: '2020-01-01', blocks: [{ catId: 'a', text: 'ok' }] }] });
+  await app.openCat('Pixel');
+  assert.equal(await app.page.locator('text=Sheet view').count(), 0);
+  assert.equal(await app.page.locator('textarea').count(), 1);
+  assert.doesNotMatch(await app.page.textContent('.page'), /kennel paper/i);
   await app.done();
 });

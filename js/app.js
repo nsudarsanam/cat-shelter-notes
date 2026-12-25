@@ -68,7 +68,7 @@ async function startShift(date = dateKey()) {
     const ids = newShiftCatOrder(S.shifts[0], S.cats);
     s = {
       id: uid(), date, createdAt: Date.now(),
-      blocks: ids.map((catId) => ({ id: uid(), type: 'cat', catId, text: '', short: '', flag: false })),
+      blocks: ids.map((catId) => ({ id: uid(), type: 'cat', catId, text: '', flag: false })),
     };
     S.shifts.push(s);
     sortShifts();
@@ -92,7 +92,7 @@ function findCat(acr, name) {
 async function addToShift(shift, cat) {
   let b = shift.blocks.find((x) => x.type === 'cat' && x.catId === cat.id);
   if (!b) {
-    b = { id: uid(), type: 'cat', catId: cat.id, text: '', short: '', flag: false };
+    b = { id: uid(), type: 'cat', catId: cat.id, text: '', flag: false };
     shift.blocks.push(b);
     await saveShift(shift);
   }
@@ -276,11 +276,6 @@ async function viewPhoto(p, onChange) {
         },
       }, 'Delete')),
   );
-}
-
-function sheetView(text) {
-  const o = overlay(h('button.x', { onclick: () => o.remove() }, 'Close'), text || '(no note yet)');
-  o.classList.add('sheetview');
 }
 
 // ---------- pages ----------
@@ -531,8 +526,6 @@ async function CatPage(blockId) {
   const showSheet = !!b.sheetText || notesPhotos.length > 0;
   const sheetText = showSheet ? textEditor(b, sh, { placeholder: 'Text read from your handwriting appears here. Fix anything it got wrong.', field: 'sheetText' }) : null;
   const note = textEditor(b, sh, { placeholder: showSheet ? 'Anything to add (typed or dictated)' : 'What did you do? How was the cat? Any physical issues?' });
-  const short = textEditor(b, sh, { placeholder: '1 to 2 lines for the kennel paper (optional)', field: 'short', rows: 2 });
-  short.style.minHeight = '60px';
   const prev = previousNote(sh, cat.id);
   const photoRow = h('div.photos');
   const loadPhotos = async () => {
@@ -572,7 +565,7 @@ async function CatPage(blockId) {
   };
 
   page.append(
-    top(catLabel(cat), '#/', h('button.small', { onclick: () => { note._save.flush(); short._save.flush(); sheetView(b.short || noteText(b)); } }, 'Sheet view')),
+    top(catLabel(cat), '#/'),
     prev ? h('div.last', {}, h('b', {}, `Last time · ${fmtDate(prev.date, { month: 'short', day: 'numeric' })}`), prev.text) : null,
     h('div.btns', {}, h('button.primary', { onclick: () => addNotesPhoto() }, '✍️ Photo of my notes')),
     notesPhotos.length ? h('div.photos', {}, notesPhotos.map((p) => h('div.nphoto', {},
@@ -594,7 +587,6 @@ async function CatPage(blockId) {
       class: b.flag ? 'danger' : '',
       onclick: async () => { b.flag = !b.flag; await saveShift(sh); render({ keepScroll: true }); },
     }, b.flag ? '⚑ Flagged for staff (tap to clear)' : '⚐ Flag for staff')),
-    h('label', {}, 'For the kennel paper'), short,
     h('label', {}, 'Name'), nameIn, h('label', {}, 'ACR number'), acrIn,
     h('div.btns', {},
       h('button', { onclick: () => nav(`#/catinfo/${cat.id}`) }, 'History'),
