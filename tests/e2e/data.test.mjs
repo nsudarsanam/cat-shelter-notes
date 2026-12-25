@@ -90,7 +90,9 @@ test('[R48] the usage log records what was tapped but no words, names or numbers
   await app.page.click('.results .card.tap');
   await app.page.waitForSelector('textarea');
   await app.writeNote('secretnote sneezed');
-  await app.page.click('text=Mark as priority cat');
+  await app.page.click('button.star');
+  await app.page.waitForSelector('button.star:text("★")');
+  await app.page.click('text=Quick phrases');
   await app.page.click('.chip >> nth=0');
   await app.nav('#/settings');
   await app.page.click('text=Share usage log');

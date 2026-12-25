@@ -7,7 +7,7 @@ export const LIMIT = 60_000; // characters (a few thousand events)
 // Only these fixed labels are recorded by name. Anything else is logged as just "button", "card" etc.
 const CODES = {
   '‹ Back': 'back', '📷 Scan': 'scan', '+ Note': 'note', '+ Visit': 'visit', 'Start today’s shift': 'start',
-  '✍️ Photo of my notes': 'notesphoto', 'Transcribe now': 'transcribe', '📷 Take photo': 'photo', 'From library': 'library',
+  '✍️ Notes': 'notesphoto', '＋ Quick phrases': 'phrases', '☆': 'priority', '★': 'unpriority', 'Transcribe now': 'transcribe', '📷 Take photo': 'photo', 'From library': 'library',
   'Copy report': 'copy', 'Flesh out my notes': 'flesh', 'Flesh out again': 'flesh', 'Use my own words instead': 'unflesh',
   'Back up notes': 'backup', 'Export backup': 'backup', 'Restore backup': 'restore', 'Clear sent photos': 'clear',
   '▲': 'up', '▼': 'down', Close: 'close', Delete: 'delete', 'Delete visit': 'delete', 'Use as cat’s picture': 'setpicture',
@@ -45,7 +45,7 @@ function describe(el) {
 export function watchUsage() {
   log('open');
   document.addEventListener('click', (e) => {
-    const el = e.target.closest?.('img, button, a, .card.tap');
+    const el = e.target.closest?.('img, button, a, summary, .card.tap');
     if (el) log(describe(el));
   }, true);
   document.addEventListener('focusin', (e) => {

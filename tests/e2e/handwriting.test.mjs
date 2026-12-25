@@ -30,7 +30,7 @@ async function mockGemini(app, respond) {
 const say = (text) => ({ json: { candidates: [{ content: { parts: [{ text }] } }] } });
 
 async function takeNotesPhoto(app, size) {
-  await app.chooseFile('text=Photo of my notes', await app.image(['my handwriting'], size));
+  await app.chooseFile('button:has-text("✍️ Notes")', await app.image(['my handwriting'], size));
 }
 const sheetValue = (app) => app.page.inputValue(SHEET);
 const waitSheet = (app, text) => app.page.waitForFunction(([sel, t]) => document.querySelector(sel)?.value.includes(t), [SHEET, text]);

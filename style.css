@@ -47,3 +47,10 @@ input[type=search]{font:inherit;width:100%;border:1px solid var(--line);border-r
 .datepick{position:relative}.datepick select{position:absolute;inset:0;opacity:0}
 .quick>button{padding:8px 6px}
 .last .text{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.last.open .text{display:block}
+.page.withbar{padding-bottom:calc(170px + env(safe-area-inset-bottom))}
+.actionbar{position:fixed;left:0;right:0;bottom:calc(57px + env(safe-area-inset-bottom));z-index:8;display:flex;gap:10px;padding:8px 16px;background:var(--bg);border-top:1px solid var(--line);max-width:640px;margin:0 auto}
+.actionbar button{flex:1}.actionbar .shoot{flex:2.2;font-size:19px;min-height:54px}
+.withbar ~ .tabbar{z-index:9}.toast{bottom:calc(150px + env(safe-area-inset-bottom))}
+.notebox{margin-top:10px}.phrases summary{display:inline-block;list-style:none;border:1px solid var(--line);background:var(--card);border-radius:99px;padding:8px 14px;margin:8px 0;font-size:15px}
+.phrases summary::-webkit-details-marker{display:none}
+.star{font-size:22px;min-width:48px;padding:6px 10px}

@@ -35,6 +35,7 @@ A requirement that isn't built yet is marked `(not built yet)` and must have a `
 - **R47** A cat can be marked as a priority cat (kept until removed). Priority cats are grouped in their own **Priority Cats** section of the report, after Adoptions and before Other, and are badged on the shift list.
 - **R48** The app keeps a compact, size-limited log of screens, button taps, search use and handwriting-read results with timings, to guide redesigns. It never holds note text, cat names, ACR numbers, search text or visitor details, is not sent anywhere, and can be shared as a file from Settings.
 - **R49** A cat's history shows its three latest notes with older ones behind a button, and past notes are cut to three lines until tapped.
+- **R50** On a cat's page, "Take photo" (and photographing notes) stay at the bottom of the screen however far it scrolls; today's photos show at the top; quick phrases are folded away until tapped; the priority star is beside the name.
 - **R20** Cat history shows all earlier notes and photos; cats can be searched by name or ACR; a cat missing from the shift can be added to it.
 
 ## Photos

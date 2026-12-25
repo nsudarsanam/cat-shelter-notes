@@ -117,6 +117,7 @@ test('[R7] phrases and people shortcuts insert text and can be customised', asyn
   await app.reload();
   await app.openCat('Pixel');
   assert.equal(await app.page.locator('button.chip:has-text("Gave dry treats")').count(), 0, 'old defaults replaced');
+  await app.page.click('text=Quick phrases');
   await app.page.click('button.chip:has-text("Wiggled the feather toy")');
   await app.page.click('button.chip:has-text("Sanny")');
   assert.equal(await app.page.inputValue('textarea >> nth=0'), 'Wiggled the feather toy. Sanny');

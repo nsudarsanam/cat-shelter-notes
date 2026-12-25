@@ -158,3 +158,26 @@ test('[R25] photos older than the chosen number of weeks are cleared automatical
   assert.ok((await never.dump('photos'))[0].blob, 'default is never auto-delete');
   await never.done();
 });
+
+test('[R50] the camera button stays on screen, photos show at the top, and phrases are folded', async () => {
+  const app = await env.open();
+  await app.seed({ cats: [{ id: 'a', name: 'Pixel', acr: '', status: 'active' }], shifts: [{ id: 's1', date: '2020-01-04', blocks: [{ catId: 'a' }] }] });
+  await app.openCat('Pixel');
+  await app.page.setViewportSize({ width: 390, height: 640 });
+  assert.equal(await app.page.locator('button.chip:visible').count(), 0);
+  await app.chooseFile('text=Take photo', await app.image(['cat']));
+  await app.page.waitForSelector('.photos img');
+  const shoot = app.page.locator('.actionbar .shoot');
+  const tabs = await app.page.locator('.tabbar').boundingBox();
+  for (const y of [0, 9999]) {
+    await app.page.evaluate((v) => window.scrollTo(0, v), y);
+    const b = await shoot.boundingBox();
+    assert.ok(b.y > 300 && b.y + b.height <= tabs.y, `camera button off screen or under the tabs at ${y}: ${b.y}`);
+  }
+  // the last button on the page can still be scrolled clear of the bar
+  const last = await app.page.locator('text=Not here today').boundingBox();
+  assert.ok(last.y + last.height <= (await app.page.locator('.actionbar').boundingBox()).y);
+  await app.page.evaluate(() => window.scrollTo(0, 0));
+  assert.ok((await app.page.locator('.photos >> nth=0').boundingBox()).y < 150, "today's photos at the top");
+  await app.done();
+});

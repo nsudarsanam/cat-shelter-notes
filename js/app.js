@@ -579,11 +579,13 @@ function insertInto(ta, str) {
 }
 
 // Stays on the cat from shift to shift; priority cats get their own section in the report.
-const priorityButton = (cat) => h('button', {
-  class: cat.priority ? 'primary' : '',
+const priorityButton = (cat, small) => h('button', {
+  class: (cat.priority ? 'primary' : '') + (small ? ' star' : ''),
+  'aria-label': cat.priority ? 'Remove priority' : 'Mark as priority cat',
   onclick: async () => { cat.priority = !cat.priority; await saveCat(cat); render({ keepScroll: true }); },
-}, cat.priority ? '★ Priority cat (tap to remove)' : '☆ Mark as priority cat');
+}, small ? (cat.priority ? '★' : '☆') : cat.priority ? '★ Priority cat (tap to remove)' : '☆ Mark as priority cat');
 
+let phrasesOpen = false; // stays as left while the app is open
 // A past note, cut to three lines; tap to read the rest.
 const NOTES_SHOWN = 3;
 function shortNote(heading, text) {
@@ -639,10 +641,18 @@ async function CatPage(blockId) {
     retitle();
   };
 
+  const chip = (label, text) => h('button.chip', { onclick: () => insertInto(note, text) }, label);
+  const phrases = h('details.phrases', { open: phrasesOpen },
+    h('summary', {}, '＋ Quick phrases'),
+    h('div.chips', {}, S.settings.people.map((p) => chip(p, p))),
+    h('div.chips', {}, S.settings.phrases.map((p) => chip(p, p.replace(/\.?$/, '.')))));
+  phrases.ontoggle = () => { phrasesOpen = phrases.open; };
+
+  page.classList.add('withbar');
   page.append(
-    top(catLabel(cat), '#/'),
+    top(catLabel(cat), '#/', priorityButton(cat, true)),
+    photoRow,
     prev ? shortNote(`Last time · ${fmtDate(prev.date, { month: 'short', day: 'numeric' })}`, prev.text) : null,
-    h('div.btns', {}, h('button.primary', { onclick: () => addNotesPhoto() }, '✍️ Photo of my notes')),
     notesPhotos.length ? h('div.photos', {}, notesPhotos.map((p) => h('div.nphoto', {},
       h('img', { src: objURL(p.thumb), onclick: () => viewPhoto(p, () => render({ keepScroll: true })) }),
       h('span.badge', { class: queued.has(p.id) ? 'badge' : p.status === 'failed' ? 'badge flag' : p.status === 'done' ? 'badge done' : 'badge' },
@@ -653,12 +663,13 @@ async function CatPage(blockId) {
       ? h('button.small', { onclick: () => { toast(transcribing ? 'Queued' : 'Reading…'); transcribeQueue({ retryFailed: true }); } }, 'Transcribe now') : null,
     showSheet ? h('label', {}, 'From the sheet') : null, sheetText,
     showSheet ? h('label', {}, 'Extra notes') : null,
-    note,
-    h('div.chips', {}, S.settings.people.map((p) => h('button.chip', { onclick: () => insertInto(note, p) }, p))),
-    h('div.chips', {}, S.settings.phrases.map((p) => h('button.chip', { onclick: () => insertInto(note, p.replace(/\.?$/, '.')) }, p))),
-    h('div.btns', {}, priorityButton(cat)),
-    h('h2', {}, 'Photos'), photoRow,
-    h('div.btns', {}, h('button.primary', { onclick: () => addP(true) }, '📷 Take photo'), h('button', { onclick: () => addP(false) }, 'From library')),
+    h('div.notebox', {}, note),
+    phrases,
+    // Always on screen, where the thumb is: taking the cat's photo comes first during a shift.
+    h('div.actionbar', {},
+      h('button.primary.shoot', { onclick: () => addP(true) }, '📷 Take photo'),
+      h('button', { onclick: () => addNotesPhoto() }, '✍️ Notes')),
+    h('div.btns', {}, h('button', { onclick: () => addP(false) }, 'From library')),
     h('div.btns', {}, h('button', {
       class: b.flag ? 'danger' : '',
       onclick: async () => { b.flag = !b.flag; await saveShift(sh); render({ keepScroll: true }); },
