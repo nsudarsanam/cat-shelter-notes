@@ -581,3 +581,25 @@ test('[R34] a photo waiting its turn behind another says queued', async () => {
   assert.equal(await app.page.locator('.badge:text("queued")').count(), 0);
   await app.done();
 });
+
+test('[R43] a pasted past post is sent as a style example only, and only when there is one', async () => {
+  const app = await env.open();
+  const calls = await mockGemini(app, () => polishReply({ 's1-b0': 'Done.' }));
+  await app.seed(bullets(ON));
+  await app.nav('#/review');
+  await app.page.click('button:has-text("Flesh out my notes")');
+  await app.page.waitForSelector('textarea[data-field="polished"]');
+  assert.doesNotMatch(JSON.stringify(calls[0].body), /style_example/);
+  await app.nav('#/settings');
+  await app.page.fill('textarea[data-field="writingSample"]', 'What a sweetie, she pawed me for more!');
+  await app.page.press('textarea[data-field="writingSample"]', 'Tab');
+  await app.settle();
+  await app.nav('#/review');
+  await app.page.click('button:has-text("Flesh out again")');
+  await app.page.waitForFunction(() => !document.body.textContent.includes('Writing…'));
+  await app.settle();
+  const sent = calls[1].body.contents[0].parts[0].text;
+  assert.match(sent, /<style_example>\nWhat a sweetie, she pawed me for more!\n<\/style_example>/);
+  assert.match(sent, /ONLY a style example: never take any fact/);
+  await app.done();
+});

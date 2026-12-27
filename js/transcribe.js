@@ -100,7 +100,8 @@ export async function testKey({ key, model }) {
 }
 
 // ---------- fleshing out bullet points for the report ----------
-export function buildPolishRequest(entries) {
+export function buildPolishRequest(entries, sample = '') {
+  const voice = sample.trim().slice(0, 4000);
   const prompt = [
     'You help a cat shelter volunteer turn rough notes into their post for the other volunteers, who know and love these cats.',
     'Write each entry the way a volunteer would happily tell it to a friend: warm, relaxed, first person, one connected story. It must not read like a list or a row of short statements.',
@@ -113,7 +114,12 @@ export function buildPolishRequest(entries) {
     'Example notes: "- shy at first - ate churu - liked chin scratches - sneezed twice - litter changed".',
     'Too abrupt: "Shy at first. Ate churu. Liked chin scratches. Sneezed twice. I changed the litter."',
     'Right: "Although a bit shy at first, this one was happy to have some churu, and chin scratches went down really well too. I did notice a couple of sneezes, and I changed the litter while I was there."',
+    'Where the notes give a reason, a reaction or a photo, keep it and tie it in with "because", "since" or "which", or say it can be seen in the pictures.',
     'If the same fact is written twice, say it once.',
+    ...(voice ? [
+      'Below is an earlier post by this volunteer. Write in the same voice: the same sentence length, warmth and turns of phrase. It is ONLY a style example: never take any fact, name or event from it.',
+      `<style_example>\n${voice}\n</style_example>`,
+    ] : []),
     'Keep every fact, name, number and time. Keep [?] as it is.',
     'Do not start a paragraph with the cat label; it is added separately.',
     'Reply with only a JSON array of {"id": string, "text": string}, one per entry, using the same ids.',
@@ -134,7 +140,7 @@ export function parsePolish(text, ids) {
   return new Map((Array.isArray(list) ? list : []).filter((x) => wanted.has(x?.id) && typeof x.text === 'string' && x.text.trim()).map((x) => [x.id, x.text.trim()]));
 }
 
-export async function polishNotes({ entries, key, model }) {
-  const json = await call({ key, model, body: buildPolishRequest(entries) });
+export async function polishNotes({ entries, key, model, sample }) {
+  const json = await call({ key, model, body: buildPolishRequest(entries, sample) });
   return parsePolish(extractText(json), entries.map((e) => e.id));
 }

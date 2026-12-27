@@ -822,7 +822,7 @@ async function ReviewPage() {
         // Visitors' private details are never part of a block's report text.
         const entries = fleshable.map((b) => ({ id: b.id, label: b.type === 'cat' ? nameOf(b) : b.type === 'visit' ? 'adoption visit' : 'general', text: blockText(b, S.cats) }));
         try {
-          const out = await polishNotes({ entries, key: S.settings.geminiKey, model: S.settings.geminiModel || DEFAULT_MODEL });
+          const out = await polishNotes({ entries, key: S.settings.geminiKey, model: S.settings.geminiModel || DEFAULT_MODEL, sample: S.settings.writingSample || '' });
           for (const b of fleshable) {
             if (!out.has(b.id)) continue;
             b.polished = out.get(b.id);
@@ -1030,7 +1030,10 @@ async function SettingsPage() {
   const gOn = h('input', { type: 'checkbox', checked: !!S.settings.geminiOn, style: 'width:auto' });
   const gKey = h('input', { type: 'password', value: S.settings.geminiKey || '', placeholder: 'Paste your Gemini API key', autocomplete: 'off' });
   const gModel = h('input', { type: 'text', value: S.settings.geminiModel || '', placeholder: DEFAULT_MODEL });
+  const sample = h('textarea', { placeholder: 'Paste one of your past posts, one you like the sound of', 'data-field': 'writingSample' });
+  sample.value = S.settings.writingSample || '';
   const saveSettings = async () => {
+    S.settings.writingSample = sample.value.trim();
     S.settings.phrases = phrases.value.split('\n').map((x) => x.trim()).filter(Boolean);
     S.settings.people = people.value.split('\n').map((x) => x.trim()).filter(Boolean);
     S.settings.keepWeeks = Number(weeks.value) || 0;
@@ -1042,7 +1045,7 @@ async function SettingsPage() {
     toast('Saved');
     transcribeQueue();
   };
-  [phrases, people, weeks, clearDays, gOn, gKey, gModel].forEach((el) => (el.onchange = saveSettings));
+  [phrases, people, weeks, clearDays, gOn, gKey, gModel, sample].forEach((el) => (el.onchange = saveSettings));
 
   page.append(
     h('div.mute', {}, `App version: ${VERSION}`),
@@ -1055,6 +1058,8 @@ async function SettingsPage() {
     h('label.row', { style: 'color:var(--ink)' }, gOn, 'Use Gemini (read my handwriting, flesh out my notes)'),
     h('label', {}, 'Gemini API key'), gKey,
     h('label', {}, 'Model (leave blank for the default)'), gModel,
+    h('label', {}, 'My writing style'), sample,
+    h('p.mute', {}, '“Flesh out my notes” copies the voice of this post, not its facts. It is sent to Google with your notes, so leave out anything you would not want sent.'),
     h('div.btns', {}, h('button', {
       onclick: async () => {
         await saveSettings();
