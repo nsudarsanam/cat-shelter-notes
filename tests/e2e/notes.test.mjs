@@ -53,18 +53,18 @@ test('[R3] the report order can be changed', async () => {
   await app.done();
 });
 
-test('[R4] Copy report puts exactly the report on the clipboard and is disabled when empty', async () => {
+test('[R4] Copy shift report puts exactly the report on the clipboard and is disabled when empty', async () => {
   const app = await env.open();
   await app.seed({ cats: [A], shifts: [shift([{ catId: 'a', text: 'Hello there.' }])] });
   await app.nav('#/review');
-  await app.page.click('text=Copy report');
+  await app.page.click('text=Copy shift report');
   assert.equal(await app.page.evaluate(() => navigator.clipboard.readText()), '[b]Pixel[/b]\nHello there.');
   await app.done();
 
   const empty = await env.open();
   await empty.seed({ cats: [A], shifts: [shift([{ catId: 'a' }])] });
   await empty.nav('#/review');
-  assert.equal(await empty.page.isDisabled('button:has-text("Copy report")'), true);
+  assert.equal(await empty.page.isDisabled('button:has-text("Copy shift report")'), true);
   await empty.done();
 });
 

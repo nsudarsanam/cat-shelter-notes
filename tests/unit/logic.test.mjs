@@ -112,7 +112,8 @@ test('[R38] visitText covers each outcome and a visit with no cats', () => {
 
 test('[R38] a visit is part of the report in order, and an empty visit is left out', () => {
   const shift = { blocks: [blk('a', 'Pixel note'), { type: 'visit', viewed: [{ catId: 'b' }], outcome: 'looking' }, { type: 'visit', viewed: [] }] };
-  assert.equal(buildPost(shift, cats), '[b]Pixel[/b]\nPixel note\n\n[b]Adoptions[/b]\nA PA came in and looked at Dax. They were just looking.');
+  assert.equal(buildPost(shift, cats), '[b]Pixel[/b]\nPixel note');
+  assert.equal(buildAdoptionPost(shift, cats), '[b]Adoptions[/b]\nA PA came in and looked at Dax. They were just looking.');
   assert.equal(hasTextL({ type: 'visit', viewed: [] }), false);
   assert.equal(hasTextL({ type: 'visit', viewed: [], outcome: 'return' }), true);
   assert.equal(blockText({ type: 'visit', viewed: [], text: 'x' }, cats), 'A PA came in. x');
@@ -120,7 +121,7 @@ test('[R38] a visit is part of the report in order, and an empty visit is left o
 
 test('[R39] private visitor details never appear in the report text', () => {
   const visit = { type: 'visit', name: 'Jane Smith', contact: 'jane@example.com', household: 'two kids, a dog', viewed: [{ catId: 'a' }], outcome: 'looking' };
-  const text = buildPost({ blocks: [visit] }, cats);
+  const text = buildAdoptionPost({ blocks: [visit] }, cats);
   for (const secret of ['Jane', 'Smith', 'jane@example.com', 'kids', 'dog']) assert.ok(!text.includes(secret), secret);
 });
 
@@ -153,7 +154,7 @@ test('[R10] [R31] only untouched notes and visits count as empty', () => {
   }
 });
 
-import { catLabel, reportText, bestPhoto } from '../../js/logic.js';
+import { catLabel, reportText, bestPhoto, buildAdoptionPost } from '../../js/logic.js';
 import { parsePolish } from '../../js/transcribe.js';
 
 test('[R11] [R2] [R24] a nameless cat is called by its ACR number, including in photo file names', () => {
@@ -198,10 +199,10 @@ test('[R45] ordinary notes that mention dates or names are left alone', () => {
   }
 });
 
-test('[R47] [R2] priority cats are grouped after adoptions and before other notes', () => {
+test('[R47] [R2] priority cats are grouped before other notes, without the adoption visits', () => {
   const two = new Map([['a', { id: 'a', name: 'Pixel', priority: true }], ['b', { id: 'b', name: 'Dax' }]]);
   const shift = { blocks: [blk('a', 'hissy'), { type: 'general', text: 'Quiet day.' }, { type: 'visit', viewed: [], text: 'x' }, blk('b', 'purred')] };
-  assert.equal(buildPost(shift, two), '[b]Dax[/b]\npurred\n\n[b]Adoptions[/b]\nA PA came in. x\n\n[b]Priority Cats[/b]\n[b]Pixel[/b]\nhissy\n\n[b]Other[/b]\nQuiet day.');
+  assert.equal(buildPost(shift, two), '[b]Dax[/b]\npurred\n\n[b]Priority Cats[/b]\n[b]Pixel[/b]\nhissy\n\n[b]Other[/b]\nQuiet day.');
 });
 
 test('[R48] the usage log is compact and never grows past its limit', async () => {

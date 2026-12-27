@@ -73,18 +73,23 @@ export function reportOrder(blocks, cats) {
   return ['cat', 'visit', 'priority', 'general'].flatMap((s) => blocks.filter((b) => sectionOf(b, cats) === s));
 }
 
-/** The post, in the forum's BBCode: a bold name over each note, and bold section headings. */
+/** The shift post, in the forum's BBCode: a bold name over each note, and bold section headings. */
 export function buildPost(shift, cats) {
   const included = shift.blocks.filter(hasText);
   const of = (s) => included.filter((b) => sectionOf(b, cats) === s);
   const entry = (b) => `[b]${catLabel(cats.get(b.catId))}[/b]\n${reportText(b, cats)}`;
-  const section = (title, blocks) => (blocks.length ? [`[b]${title}[/b]\n${blocks.map((b) => reportText(b, cats)).join('\n\n')}`] : []);
+  const other = of('general').map((b) => reportText(b, cats));
   return [
     ...of('cat').map(entry),
-    ...section('Adoptions', of('visit')),
     ...(of('priority').length ? [`[b]Priority Cats[/b]\n${of('priority').map(entry).join('\n\n')}`] : []),
-    ...section('Other', of('general')),
+    ...(other.length ? [`[b]Other[/b]\n${other.join('\n\n')}`] : []),
   ].join('\n\n');
+}
+
+/** Adoption visits are posted on their own. */
+export function buildAdoptionPost(shift, cats) {
+  const visits = shift.blocks.filter((b) => b.type === 'visit' && hasText(b)).map((b) => reportText(b, cats));
+  return visits.length ? `[b]Adoptions[/b]\n${visits.join('\n\n')}` : '';
 }
 
 /** Most recent earlier note for a cat, or null. `shifts` may be in any order. */

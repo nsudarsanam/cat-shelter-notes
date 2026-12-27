@@ -9,9 +9,9 @@ A requirement that isn't built yet is marked `(not built yet)` and must have a `
 
 ## Notes and report
 - **R1** Each cat has its own note box. Notes save automatically and survive closing/reloading the app.
-- **R2** The shift report uses the forum's BBCode, like other volunteers' posts: each cat's name in bold (`[b]Pixel[/b]`, or `[b]ACR 123[/b]` with no name) with the note on the next line, then an **Adoptions** section for visits and an **Other** section for general notes, with a blank line between entries. Cats with no note are left out.
+- **R2** The shift report uses the forum's BBCode, like other volunteers' posts: each cat's name in bold (`[b]Pixel[/b]`, or `[b]ACR 123[/b]` with no name) with the note on the next line, then an **Other** section for general notes (adoption visits are a separate post, R51), with a blank line between entries. Cats with no note are left out.
 - **R3** The order of items in the report can be changed, and exported photos follow the same order.
-- **R4** "Copy report" puts exactly the report text on the clipboard; it is disabled when there is nothing to copy.
+- **R4** "Copy shift report" puts exactly the report text on the clipboard; it is disabled when there is nothing to copy.
 - **R5** The cat's note from the most recent earlier shift is shown above the note box.
 - **R6** A progress count shows how many cats have notes.
 - **R7** Quick-insert phrases and people-name shortcuts add text to a note, and both lists can be customised in Settings.
@@ -32,10 +32,12 @@ A requirement that isn't built yet is marked `(not built yet)` and must have a `
 - **R18** A cat can be marked gone (adopted or transferred) or removed from just today's shift ("Not here today"). A cat marked gone that stays in the shift (because it has a note) is badged "gone" (or "adopted") on the shift list.
 - **R19** Starting today's shift twice does not create two shifts; an older shift can be reopened by tapping the date at the top.
 - **R46** The shift page is quick to use mid-shift: a search bar that stays on screen finds any cat by name or part of its ACR number and opens it (adding it to the shift), or offers to add a new one. Cats seen today (note, photo, flag, scanned or picked) are listed first, the rest under "Other cats". The action buttons are small.
-- **R47** A cat can be marked as a priority cat (kept until removed). Priority cats are grouped in their own **Priority Cats** section of the report, after Adoptions and before Other, and are badged on the shift list.
+- **R47** A cat can be marked as a priority cat (kept until removed). Priority cats are grouped in their own **Priority Cats** section of the report, before Other, and are badged on the shift list.
 - **R48** The app keeps a compact, size-limited log of screens, button taps, search use and handwriting-read results with timings, to guide redesigns. It never holds note text, cat names, ACR numbers, search text or visitor details, is not sent anywhere, and can be shared as a file from Settings.
 - **R49** A cat's history shows its three latest notes with older ones behind a button, and past notes are cut to three lines until tapped.
 - **R50** On a cat's page, "Take photo" (and photographing notes) stay at the bottom of the screen however far it scrolls; today's photos show at the top; quick phrases are folded away until tapped; the priority star is beside the name.
+- **R51** Adoption visits make their own post, headed **Adoptions**, with its own preview and copy button; they are not in the shift report.
+- **R52** In the photo viewer, Delete is on the left and Close on the right, where a thumb lands.
 - **R20** Cat history shows all earlier notes and photos; cats can be searched by name or ACR; a cat missing from the shift can be added to it.
 
 ## Photos
@@ -66,7 +68,7 @@ A requirement that isn't built yet is marked `(not built yet)` and must have a `
 
 ## Adoption visits
 - **R31** An adoption visit can be logged from the shift list: the visitor's details (private), the cats they looked at each with a short reaction, an outcome (just looking, may come back, application started, adopted) and notes for the report. Visits can be edited and deleted. One left completely empty is not kept.
-- **R38** A visit becomes one paragraph in the report, in order with the other items, built from the cats viewed, their reactions, the outcome and the notes. The visit screen previews it.
+- **R38** A visit becomes one paragraph in the adoption report, built from the cats viewed, their reactions, the outcome and the notes. The visit screen previews it.
 - **R39** The visitor's name, contact and household notes are private: never in the report or previews, and not in backup files.
 - **R40** Choosing "Adopted" for a cat marks that cat gone and records the adoption date. Changing the outcome, or deleting the visit, brings the cat back.
 - **R41** Visitors' private details can be cleared automatically after a chosen number of days; the visit paragraph for the report is kept.

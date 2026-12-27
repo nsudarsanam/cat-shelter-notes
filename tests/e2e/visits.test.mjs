@@ -67,13 +67,14 @@ test('[R38] the visit paragraph is previewed live and sits in the report in orde
   assert.match(await app.page.textContent('.last'), /A PA came in and looked at Dax \(sweet boy\)\. They were just looking\. Left a number\./);
   await app.settle();
   assert.equal(await app.report(),
-    '[b]Pixel[/b]\nPixel note\n\n[b]Dax[/b]\nDax note\n\n[b]Adoptions[/b]\nA PA came in and looked at Dax (sweet boy). They were just looking. Left a number.');
-  // cats can be reordered among themselves; the visit stays in its Adoptions section
+    '[b]Pixel[/b]\nPixel note\n\n[b]Dax[/b]\nDax note');
+  assert.equal(await app.adoptionReport(), '[b]Adoptions[/b]\nA PA came in and looked at Dax (sweet boy). They were just looking. Left a number.');
+  // cats can be reordered among themselves; the visit is its own post
   assert.equal(await app.page.locator('.card.row >> nth=2 >> button:has-text("▲")').isDisabled(), true);
   await app.page.click('.card.row >> nth=1 >> button:has-text("▲")');
   await app.page.waitForFunction(() => document.querySelector('pre.out').textContent.startsWith('[b]Dax[/b]'));
   const reordered = await app.page.textContent('pre.out');
-  assert.ok(reordered.indexOf('[b]Pixel[/b]') < reordered.indexOf('[b]Adoptions[/b]'), 'visit stays after the cats');
+  assert.ok(!reordered.includes('A PA came in'), 'the visit is not in the shift report');
   await app.done();
 });
 
@@ -99,7 +100,9 @@ test('[R39] visitor name, contact and household stay out of the report, previews
 
   const report = await app.report();
   for (const s of secrets) assert.ok(!report.includes(s), `report leaks ${s}`);
-  assert.match(report, /A PA came in and looked at Pixel \(friendly\)/);
+  const adoption = await app.adoptionReport();
+  for (const s of secrets) assert.ok(!adoption.includes(s), `adoption report leaks ${s}`);
+  assert.match(adoption, /A PA came in and looked at Pixel \(friendly\)/);
   await app.nav('#/');
   const home = await app.page.textContent('.page');
   for (const s of secrets) assert.ok(!home.includes(s), `shift list leaks ${s}`);
@@ -150,7 +153,8 @@ test('[R40] an adopted cat that has a note stays in this shift\'s report; deleti
   await app.page.selectOption('select', { label: 'Pixel' }); // two cats viewed, so choose
   await app.settle();
   assert.equal((await app.dump('cats')).find((c) => c.id === 'a').status, 'gone');
-  assert.match(await app.report(), /^\[b\]Pixel\[\/b\]\nSaid goodbye to Pixel\.\n\n\[b\]Adoptions\[\/b\]\nA PA came in and looked at Pixel and Dax\. Pixel was adopted\.$/);
+  assert.match(await app.report(), /^\[b\]Pixel\[\/b\]\nSaid goodbye to Pixel\.$/);
+  assert.match(await app.adoptionReport(), /^\[b\]Adoptions\[\/b\]\nA PA came in and looked at Pixel and Dax\. Pixel was adopted\.$/);
 
   await app.nav('#/');
   await app.page.click('.card.tap:has-text("Adoption visit")');
@@ -181,7 +185,7 @@ test('[R41] old visitor details are cleared automatically but the paragraph stay
   const [shift] = await app.dump('shifts');
   const v = shift.blocks.find((b) => b.type === 'visit');
   assert.deepEqual([v.name, v.contact, v.household], ['', '', '']);
-  assert.match(await app.report(), /A PA came in and looked at Pixel \(sweet\)\. They may come back\./);
+  assert.match(await app.adoptionReport(), /A PA came in and looked at Pixel \(sweet\)\. They may come back\./);
   await app.done();
 
   const never = await env.open();
@@ -214,5 +218,21 @@ test('[R31] the visit screen shows no stray "null" or "undefined", whatever the 
     await app.settle();
     await clean();
   }
+  await app.done();
+});
+
+test('[R51] the adoption report is copied on its own, and only offered when there was a visit', async () => {
+  const app = await env.open();
+  await app.seed(base([{ catId: 'a', text: 'Pixel note' }]));
+  await app.nav('#/review');
+  assert.equal(await app.page.locator('text=Copy adoption report').count(), 0);
+  await newVisit(app);
+  await addViewed(app, 'Pixel');
+  await app.settle();
+  await app.nav('#/review');
+  await app.page.click('text=Copy adoption report');
+  assert.equal(await app.page.evaluate(() => navigator.clipboard.readText()), '[b]Adoptions[/b]\nA PA came in and looked at Pixel.');
+  await app.page.click('text=Copy shift report');
+  assert.equal(await app.page.evaluate(() => navigator.clipboard.readText()), '[b]Pixel[/b]\nPixel note');
   await app.done();
 });

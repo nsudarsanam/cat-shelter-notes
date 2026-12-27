@@ -169,7 +169,12 @@ export class App {
   }
   async report() {
     await this.nav('#/review');
-    const pre = this.page.locator('pre.out');
+    const pre = this.page.locator('pre.out.shift');
+    return (await pre.count()) ? pre.textContent() : '';
+  }
+  async adoptionReport() {
+    await this.nav('#/review');
+    const pre = this.page.locator('pre.out.adoption');
     return (await pre.count()) ? pre.textContent() : '';
   }
   async rosterNames() {

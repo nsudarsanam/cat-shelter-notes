@@ -1,7 +1,7 @@
 import { log, watchUsage, usageText } from './usage.js';
 import * as db from './db.js';
 import { h, uid, dateKey, fmtDate, fmtBytes, debounce, toast, copyText, autosize } from './util.js';
-import { normAcr, hasText, noteText, blockText, visitText, OUTCOMES, clearOldVisitorDetails, withoutVisitorDetails, catBlocks, isEmptyBlock, catLabel, reportText, bestPhoto, stripHeader, reportOrder, sectionOf, buildPost as buildPostText, previousNote as previousNoteIn, newShiftCatOrder, planPhotoExport } from './logic.js';
+import { normAcr, hasText, noteText, blockText, visitText, OUTCOMES, clearOldVisitorDetails, withoutVisitorDetails, catBlocks, isEmptyBlock, catLabel, reportText, bestPhoto, stripHeader, reportOrder, sectionOf, buildAdoptionPost, buildPost as buildPostText, previousNote as previousNoteIn, newShiftCatOrder, planPhotoExport } from './logic.js';
 import { processImage, ocrCanvas } from './images.js';
 import { readText, parseSheet } from './ocr.js';
 import { transcribe, testKey, polishNotes, DEFAULT_MODEL } from './transcribe.js';
@@ -276,7 +276,14 @@ async function viewPhoto(p, onChange) {
     h('img', { src }),
     p.blob ? null : h('div.mute', {}, 'Full-size copy was cleared; showing thumbnail'),
     h('div.row', {},
-      h('button', { onclick: close }, 'Close'),
+      h('button.danger', {
+        onclick: async () => {
+          if (!confirm('Delete this photo?')) return;
+          await db.del('photos', p.id);
+          close();
+          onChange?.();
+        },
+      }, 'Delete'),
       p.kind === 'cat' && S.cats.get(p.catId) ? h('button', {
         onclick: async () => {
           const c = S.cats.get(p.catId);
@@ -287,14 +294,7 @@ async function viewPhoto(p, onChange) {
           onChange?.();
         },
       }, 'Use as cat’s picture') : null,
-      h('button.danger', {
-        onclick: async () => {
-          if (!confirm('Delete this photo?')) return;
-          await db.del('photos', p.id);
-          close();
-          onChange?.();
-        },
-      }, 'Delete')),
+      h('button', { onclick: close }, 'Close')),
   );
 }
 
@@ -797,6 +797,7 @@ async function ReviewPage() {
   const notesWaiting = allPhotos.filter((p) => p.kind === 'notes' && p.shiftId === sh.id && ['waiting', 'reading', 'failed'].includes(p.status));
   const clearable = allPhotos.filter((p) => p.blob && (p.exported || (p.kind === 'notes' && p.status === 'done')));
   const post = buildPost(sh);
+  const adoption = buildAdoptionPost(sh, S.cats);
   const flagged = catBlocks(sh).filter((b) => b.flag).map(nameOf);
 
   page.append(h('div.card', {},
@@ -819,7 +820,7 @@ async function ReviewPage() {
         go.disabled = true;
         go.textContent = 'Writing…';
         // Visitors' private details are never part of a block's report text.
-        const entries = fleshable.map((b) => ({ id: b.id, label: b.type === 'cat' ? nameOf(b) : 'general', text: blockText(b, S.cats) }));
+        const entries = fleshable.map((b) => ({ id: b.id, label: b.type === 'cat' ? nameOf(b) : b.type === 'visit' ? 'adoption visit' : 'general', text: blockText(b, S.cats) }));
         try {
           const out = await polishNotes({ entries, key: S.settings.geminiKey, model: S.settings.geminiModel || DEFAULT_MODEL });
           for (const b of fleshable) {
@@ -839,7 +840,11 @@ async function ReviewPage() {
     page.append(h('p.mute', {}, 'Sends this shift’s notes and cat names to Google’s Gemini (never visitors’ names or contacts). Check each one: it should say nothing you didn’t.'), go);
     for (const b of fleshed) {
       const ta = textEditor(b, sh, { field: 'polished' });
-      ta.addEventListener('input', () => { const pre = page.querySelector('pre.out'); if (pre) pre.textContent = buildPost(sh); });
+      ta.addEventListener('input', () => {
+        const pre = page.querySelector('pre.out.shift'), visits = page.querySelector('pre.out.adoption');
+        if (pre) pre.textContent = buildPost(sh);
+        if (visits) visits.textContent = buildAdoptionPost(sh, S.cats);
+      });
       page.append(h('div.card', {}, h('div.name', {}, b.type === 'cat' ? nameOf(b) : b.type === 'visit' ? 'Adoption visit' : 'Other note'),
         h('div.mute', {}, `Your notes: ${blockText(b, S.cats)}`), ta));
     }
@@ -867,9 +872,14 @@ async function ReviewPage() {
   });
 
   page.append(
-    h('h2', {}, 'Step 1 · Paste the report'),
-    post ? h('pre.out', {}, post) : h('p.mute', {}, 'Nothing to copy yet. Write some notes first.'),
-    h('button.primary.full', { disabled: !post, onclick: async () => toast((await copyText(buildPost(sh))) ? 'Report copied' : 'Copy failed, select the text and copy it') }, 'Copy report'),
+    h('h2', {}, 'Step 1 · Paste the shift report'),
+    post ? h('pre.out.shift', {}, post) : h('p.mute', {}, 'Nothing to copy yet. Write some notes first.'),
+    h('button.primary.full', { disabled: !post, onclick: async () => toast((await copyText(buildPost(sh))) ? 'Shift report copied' : 'Copy failed, select the text and copy it') }, 'Copy shift report'),
+    adoption ? [
+      h('h2', {}, 'Adoption report (paste separately)'),
+      h('pre.out.adoption', {}, adoption),
+      h('button.primary.full', { onclick: async () => toast((await copyText(buildAdoptionPost(sh, S.cats))) ? 'Adoption report copied' : 'Copy failed, select the text and copy it') }, 'Copy adoption report'),
+    ] : null,
     h('h2', {}, 'Step 2 · Send the photos'),
     h('p.mute', {}, 'Choose “Save to Files” in the share sheet, then pick that folder in the portal’s photo uploader. Files are numbered in the same order as the report. They never go to your Photos library.'),
     h('button.primary.full', { disabled: !withFull.length, onclick: () => exportPhotos(sh, included, withFull) }, `Send ${withFull.length} ${withFull.length === 1 ? 'photo' : 'photos'}`),

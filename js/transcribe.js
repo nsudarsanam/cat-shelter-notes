@@ -102,18 +102,24 @@ export async function testKey({ key, model }) {
 // ---------- fleshing out bullet points for the report ----------
 export function buildPolishRequest(entries) {
   const prompt = [
-    'You help a cat shelter volunteer turn rough notes (often bullet points) into their post for the other volunteers.',
-    'Rewrite each entry as a flowing, chatty paragraph in the first person, the way someone would tell a fellow volunteer about their visit.',
-    'It must not read like a list: write full sentences, join related points with words like "and", "while", "so", "after that" or "though", and turn fragments into complete thoughts.',
-    'Flesh out the wording, not the facts. Use ONLY what is in the notes. Never add, guess or embellish behaviour, health, feelings, causes, order of events or outcomes. A very short note stays short.',
-    'Example. Notes: "- ate churu - liked chin scratches - litter changed". Paragraph: "I gave some churu, which got eaten, and found that chin scratches were a hit. I also changed the litter."',
+    'You help a cat shelter volunteer turn rough notes into their post for the other volunteers, who know and love these cats.',
+    'Write each entry the way a volunteer would happily tell it to a friend: warm, relaxed, first person, one connected story. It must not read like a list or a row of short statements.',
+    '- Combine related points into longer sentences and group them by theme (mood, play and food, handling, health) so that one leads into the next.',
+    '- Start with how the cat was overall, if the notes say. Regrouping points is fine as long as you do not claim one thing happened before or after another.',
+    '- Vary how sentences begin; do not start one after another with "He", "She" or "They".',
+    '- Light, natural phrasing such as "such a sweetheart" or "it was lovely to see" is welcome when the notes clearly support it.',
+    '- Never use stiff report language such as "It was said that" or "There was an attempt to". Say who did or said it when the notes say who.',
+    'Flesh out the wording, not the facts. Use ONLY what is in the notes. Never add, guess or embellish behaviour, health, the cat’s feelings, causes, sequence or outcomes. A very short note stays short.',
+    'Example notes: "- shy at first - ate churu - liked chin scratches - sneezed twice - litter changed".',
+    'Too abrupt: "Shy at first. Ate churu. Liked chin scratches. Sneezed twice. I changed the litter."',
+    'Right: "Although a bit shy at first, this one was happy to have some churu, and chin scratches went down really well too. I did notice a couple of sneezes, and I changed the litter while I was there."',
     'If the same fact is written twice, say it once.',
     'Keep every fact, name, number and time. Keep [?] as it is.',
     'Do not start a paragraph with the cat label; it is added separately.',
     'Reply with only a JSON array of {"id": string, "text": string}, one per entry, using the same ids.',
     JSON.stringify(entries),
   ].join('\n');
-  return { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.5, responseMimeType: 'application/json' } };
+  return { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7, responseMimeType: 'application/json' } };
 }
 
 /** Map of id -> paragraph, ignoring anything that wasn't asked for. */

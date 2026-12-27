@@ -181,3 +181,14 @@ test('[R50] the camera button stays on screen, photos show at the top, and phras
   assert.ok((await app.page.locator('.photos >> nth=0').boundingBox()).y < 150, "today's photos at the top");
   await app.done();
 });
+
+test('[R52] in the photo viewer Delete is on the left and Close on the right', async () => {
+  const app = await env.open();
+  await app.seed({ cats: [{ id: 'a', name: 'Pixel', acr: '', status: 'active' }], shifts: [{ id: 's1', date: '2020-01-04', blocks: [{ catId: 'a' }] }] });
+  await app.openCat('Pixel');
+  await app.chooseFile('text=Take photo', await app.image(['cat']));
+  await app.page.click('.photos img');
+  const buttons = app.page.locator('.overlay .row button');
+  assert.deepEqual(await buttons.allTextContents(), ['Delete', 'Use as cat’s picture', 'Close']);
+  await app.done();
+});

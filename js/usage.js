@@ -8,7 +8,7 @@ export const LIMIT = 60_000; // characters (a few thousand events)
 const CODES = {
   '‹ Back': 'back', '📷 Scan': 'scan', '+ Note': 'note', '+ Visit': 'visit', 'Start today’s shift': 'start',
   '✍️ Notes': 'notesphoto', '＋ Quick phrases': 'phrases', '☆': 'priority', '★': 'unpriority', 'Transcribe now': 'transcribe', '📷 Take photo': 'photo', 'From library': 'library',
-  'Copy report': 'copy', 'Flesh out my notes': 'flesh', 'Flesh out again': 'flesh', 'Use my own words instead': 'unflesh',
+  'Copy shift report': 'copy', 'Copy adoption report': 'copyadopt', 'Flesh out my notes': 'flesh', 'Flesh out again': 'flesh', 'Use my own words instead': 'unflesh',
   'Back up notes': 'backup', 'Export backup': 'backup', 'Restore backup': 'restore', 'Clear sent photos': 'clear',
   '▲': 'up', '▼': 'down', Close: 'close', Delete: 'delete', 'Delete visit': 'delete', 'Use as cat’s picture': 'setpicture',
   'Test key': 'testkey', '📷 Take photo of sheet': 'sheetphoto', 'Type it instead': 'typesheet', 'Use this cat': 'usecat',

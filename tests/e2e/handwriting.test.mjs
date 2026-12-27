@@ -347,7 +347,8 @@ test('[R43] bullet points are fleshed out for the report, editable, and the orig
   await app.nav('#/review');
   await app.page.click('button:has-text("Flesh out my notes")');
   await app.page.waitForSelector('textarea[data-field="polished"]');
-  assert.match(await app.page.textContent('pre.out'), /^\[b\]Pixel\[\/b\]\nPixel ate well and we played\.\n\n\[b\]Adoptions\[\/b\]\nA PA came in/);
+  assert.equal(await app.page.textContent('pre.out.shift'), '[b]Pixel[/b]\nPixel ate well and we played.');
+  assert.match(await app.page.textContent('pre.out.adoption'), /^\[b\]Adoptions\[\/b\]\nA PA came in/);
   const sent = JSON.stringify(calls[0].body);
   for (const secret of ['Jane', 'example.com', 'secret dog']) assert.ok(!sent.includes(secret), `${secret} was sent`);
   assert.match(sent, /Never add, guess or embellish/);
@@ -357,7 +358,7 @@ test('[R43] bullet points are fleshed out for the report, editable, and the orig
 
   await app.page.fill('textarea[data-field="polished"]', 'My edit.');
   await app.settle();
-  await app.page.click('text=Copy report');
+  await app.page.click('text=Copy shift report');
   assert.match(await app.page.evaluate(() => navigator.clipboard.readText()), /^\[b\]Pixel\[\/b\]\nMy edit\./);
 
   await app.page.click('text=Use my own words instead');
