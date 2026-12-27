@@ -205,3 +205,24 @@ test('[R55] the sex can be set when adding a cat and changed on its page', async
   assert.equal((await app.dump('cats'))[0].sex, 'male');
   await app.done();
 });
+
+test('[R55] the sex is filled in from a sheet saved earlier, once, without overriding a choice', async () => {
+  const app = await env.open();
+  await app.seed({ shifts: [empty()] });
+  await app.scanSheet(['ACR 1234567', 'Sex: Female']);
+  await app.page.fill('input[placeholder="Cat’s name"]', 'Pixel');
+  await app.page.click('text=Use this cat');
+  await app.page.waitForSelector('textarea');
+  const forget = () => app.page.evaluate(async () => {
+    const db = await new Promise((res) => { const r = indexedDB.open('catnotes', 1); r.onsuccess = () => res(r.result); });
+    const store = () => db.transaction('cats', 'readwrite').objectStore('cats');
+    const cat = await new Promise((res) => { const r = store().getAll(); r.onsuccess = () => res(r.result[0]); });
+    delete cat.sex;
+    await new Promise((res) => { store().put(cat).onsuccess = res; });
+  });
+  await forget();
+  await app.reload();
+  for (let i = 0; i < 300 && (await app.dump('cats'))[0].sex !== 'female'; i++) await app.page.waitForTimeout(200);
+  assert.equal((await app.dump('cats'))[0].sex, 'female');
+  await app.done();
+});

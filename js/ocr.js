@@ -67,14 +67,16 @@ export function parseSheet(text) {
     if (body.length >= 5) out.candidates.push(letter + body);
   }
   if (!out.candidates.length) {
-    const runs = text.match(/\d[\d\s]{6,}\d/g) || [];
+    // A blank box is better than the wrong number: skip the microchip and dates.
+    const rest = text.split('\n').filter((l) => !/micro|chip|date|intake|printed/i.test(l)).join('\n');
+    const runs = rest.match(/\d[\d ]{6,}\d/g) || [];
     for (const r of runs) {
       const d = r.replace(/\D/g, '');
-      if (d.length >= 7) out.candidates.push(d);
+      if (d.length >= 7 && d.length !== 15) out.candidates.push(d); // 15 digits is a microchip
     }
   }
   out.acr = out.candidates[0] || '';
-  const nm = text.match(/(?:animal\s*)?name\s*[:\-]\s*([A-Za-z][A-Za-z'’\-]{1,24})/i);
-  if (nm) out.name = nm[1][0].toUpperCase() + nm[1].slice(1);
+  const nm = text.match(/(?:[Aa]nimal\s*)?(?:[Nn]ame|NAME)\s*[:\-]\s*([A-Z][A-Za-z'’\-]{1,24})/); // names are capitalised; lower case is noise
+  if (nm) out.name = nm[1];
   return out;
 }

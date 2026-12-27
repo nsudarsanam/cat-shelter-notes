@@ -763,6 +763,24 @@ async function OtherPage(blockId) {
 const sexSelect = (value) =>
   h('select', { 'data-field': 'sex' }, [['', 'Not known'], ['female', 'Female'], ['male', 'Male']].map(([v, label]) => h('option', { value: v, selected: v === (value || '') }, label)));
 
+// Cats scanned before the sex was kept: read it once from the saved sheet, on the phone.
+async function fillSexFromSheets() {
+  for (const cat of [...S.cats.values()]) {
+    if (cat.sex !== undefined || cat.sexChecked) continue;
+    const sheet = (await db.byIndex('photos', 'catId', cat.id)).filter((p) => p.kind === 'sheet' && p.blob).sort((a, c) => c.createdAt - a.createdAt)[0];
+    if (!sheet) continue;
+    try {
+      const { sex } = parseSheet(await readText(await ocrCanvas(await db.inMemory(sheet.blob))));
+      if (cat.sex !== undefined) continue; // set by hand meanwhile
+      if (sex) cat.sex = sex;
+      cat.sexChecked = true;
+      await saveCat(cat);
+    } catch {
+      return; // the reader isn't available; try again next time
+    }
+  }
+}
+
 async function ScanPage() {
   const sh = curShift();
   const page = h('div.page', {}, top('Scan kennel sheet'));
@@ -1241,6 +1259,7 @@ watchUsage();
   await load();
   navigator.storage?.persist?.();
   keepUpToDate();
+  fillSexFromSheets();
   render();
   transcribeQueue();
 })();

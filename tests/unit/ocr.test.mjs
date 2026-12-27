@@ -47,3 +47,16 @@ test('[R55] reads the sex when the sheet prints it', () => {
 test('[R55] leaves the sex blank when unclear', () => {
   for (const t of ['Name: Pixel', 'Sex: M F', 'Sex: M / F', 'Male   Female', 'Spayed/Neutered: Y', 'Sex:', 'Friendly']) assert.equal(parseSheet(t).sex, '', t);
 });
+
+test('[R12] never offers the microchip or a date as the ACR number', () => {
+  const sheet = 'OAKLAND ANIMAL SERVICES ACR:\nSex: Male, Altered\nMicrochip: 941010000000001\nIntake Date: 8/30/2026 04:06 PM\nDate Printed: 12/17/2026';
+  const r = parseSheet(sheet);
+  assert.equal(r.acr, '');
+  assert.equal(r.sex, 'male');
+  assert.equal(parseSheet('941010000000001').acr, '');
+  assert.equal(parseSheet('ACR: 90001\nMicrochip: 941010000000001').acr, '90001');
+});
+
+test('[R12] does not take lower-case noise after "Name" for the name', () => {
+  assert.equal(parseSheet('Name: ee ie; mae').name, '');
+});
