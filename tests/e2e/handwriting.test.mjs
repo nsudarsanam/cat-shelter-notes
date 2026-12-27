@@ -604,3 +604,18 @@ test('[R43] a pasted past post is sent as a style example only, and only when th
   assert.match(sent, /ONLY a style example: never take any fact/);
   await app.done();
 });
+
+test('[R55] [R43] a known sex is sent with the notes to flesh out', async () => {
+  const app = await env.open();
+  const calls = await mockGemini(app, () => polishReply({ 's1-b0': 'Done.' }));
+  const data = bullets(ON);
+  await app.seed({ ...data, cats: [{ ...A, sex: 'female' }] });
+  await app.nav('#/review');
+  await app.page.click('button:has-text("Flesh out my notes")');
+  await app.page.waitForSelector('textarea[data-field="polished"]');
+  const sent = calls[0].body.contents[0].parts[0].text;
+  assert.match(sent, /"sex":"female"/);
+  assert.match(sent, /"catSexes":"Pixel: female"/);
+  assert.match(sent, /Never guess a sex/);
+  await app.done();
+});

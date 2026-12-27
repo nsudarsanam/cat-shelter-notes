@@ -101,7 +101,7 @@ async function addToShift(shift, cat) {
   return b;
 }
 
-async function ensureCat({ name, acr }) {
+async function ensureCat({ name, acr, sex }) {
   const m = findCat(acr, name);
   let cat;
   if (m) {
@@ -118,6 +118,7 @@ async function ensureCat({ name, acr }) {
   }
   if (cat && !cat.name && name.trim()) cat.name = name.trim();
   if (!cat) cat = { id: uid(), name: name.trim(), acr: normAcr(acr), status: 'active', createdAt: Date.now() };
+  if (sex) cat.sex = sex;
   S.cats.set(cat.id, cat);
   await saveCat(cat);
   return cat;
@@ -687,6 +688,9 @@ async function CatPage(blockId) {
     b.minutes = minutesIn.value === '' ? null : Math.max(0, Math.round(Number(minutesIn.value)));
     await saveShift(sh);
   };
+  const sexIn = sexSelect(cat.sex);
+  sexIn.onchange = async () => { cat.sex = sexIn.value; await saveCat(cat); };
+
   page.classList.add('withbar');
   page.append(
     top(catLabel(cat), '#/', priorityButton(cat, true)),
@@ -714,7 +718,7 @@ async function CatPage(blockId) {
       class: b.flag ? 'danger' : '',
       onclick: async () => { b.flag = !b.flag; await saveShift(sh); render({ keepScroll: true }); },
     }, b.flag ? '⚑ Flagged for staff (tap to clear)' : '⚐ Flag for staff')),
-    h('label', {}, 'Name'), nameIn, h('label', {}, 'ACR number'), acrIn,
+    h('label', {}, 'Name'), nameIn, h('label', {}, 'ACR number'), acrIn, h('label', {}, 'Sex'), sexIn,
     h('div.btns', {},
       h('button', { onclick: () => nav(`#/catinfo/${cat.id}`) }, 'History'),
       h('button.danger', {
@@ -756,6 +760,9 @@ async function OtherPage(blockId) {
     }, 'Delete note')));
 }
 
+const sexSelect = (value) =>
+  h('select', { 'data-field': 'sex' }, [['', 'Not known'], ['female', 'Female'], ['male', 'Male']].map(([v, label]) => h('option', { value: v, selected: v === (value || '') }, label)));
+
 async function ScanPage() {
   const sh = curShift();
   const page = h('div.page', {}, top('Scan kennel sheet'));
@@ -767,6 +774,7 @@ async function ScanPage() {
   const form = (parsed) => {
     const acr = h('input', { type: 'text', value: parsed.acr, placeholder: 'ACR number' });
     const name = h('input', { type: 'text', value: parsed.name, placeholder: 'Cat’s name' });
+    const sex = sexSelect(parsed.sex);
     const status = h('div.mute');
     const refresh = () => {
       const m = findCat(acr.value, name.value);
@@ -776,18 +784,20 @@ async function ScanPage() {
     refresh();
     const m0 = findCat(parsed.acr, parsed.name);
     if (m0 && !name.value) name.value = m0.cat.name;
+    if (m0 && !sex.value) sex.value = m0.cat.sex || '';
     refresh();
     body.append(
       parsed.candidates?.length > 1 ? h('div.chips', {}, h('span.mute', {}, 'Other numbers found:'), parsed.candidates.slice(1).map((c) => h('button.chip', { onclick: () => { acr.value = c; refresh(); } }, c))) : null,
       h('label', {}, 'ACR number (check it matches the sheet)'), acr,
       h('label', {}, 'Name (leave blank if the cat has none)'), name, status,
+      h('label', {}, 'Sex'), sex,
       h('div.btns', {},
         h('button.primary', {
           onclick: async () => {
             const found = findCat(acr.value, name.value);
             const nm = name.value.trim() || found?.cat.name;
             if (!nm && !normAcr(acr.value)) { alert('Please type a name or an ACR number.'); return; }
-            const cat = await ensureCat({ name: nm || '', acr: acr.value });
+            const cat = await ensureCat({ name: nm || '', acr: acr.value, sex: sex.value });
             const b = await addToShift(sh, cat);
             if (sheetFile) await addPhotos([sheetFile], { catId: cat.id, shiftId: sh.id, kind: 'sheet' });
             nav(`#/cat/${b.id}`);
@@ -817,7 +827,7 @@ async function ScanPage() {
           form(parsed);
         }),
       }, '📷 Take photo of sheet'),
-      h('button.full', { style: 'margin-top:10px', onclick: () => { body.replaceChildren(); form({ acr: '', name: '', candidates: [] }); } }, 'Type it instead'));
+      h('button.full', { style: 'margin-top:10px', onclick: () => { body.replaceChildren(); form({ acr: '', name: '', sex: '', candidates: [] }); } }, 'Type it instead'));
   };
   start();
   return page;
@@ -860,7 +870,18 @@ async function ReviewPage() {
         go.disabled = true;
         go.textContent = 'Writing…';
         // Visitors' private details are never part of a block's report text.
-        const entries = fleshable.map((b) => ({ id: b.id, label: b.type === 'cat' ? nameOf(b) : b.type === 'visit' ? 'adoption visit' : 'general', text: blockText(b, S.cats) }));
+        // The cat's sex, where known, so the writing says he or she correctly.
+        const sexOf = (id) => S.cats.get(id)?.sex;
+        const entries = fleshable.map((b) => {
+          const known = (b.viewed || []).filter((v) => sexOf(v.catId)).map((v) => `${catLabel(S.cats.get(v.catId))}: ${sexOf(v.catId)}`);
+          return {
+            id: b.id,
+            label: b.type === 'cat' ? nameOf(b) : b.type === 'visit' ? 'adoption visit' : 'general',
+            ...(b.type === 'cat' && sexOf(b.catId) ? { sex: sexOf(b.catId) } : {}),
+            ...(known.length ? { catSexes: known.join(', ') } : {}),
+            text: blockText(b, S.cats),
+          };
+        });
         try {
           const out = await polishNotes({ entries, key: S.settings.geminiKey, model: S.settings.geminiModel || DEFAULT_MODEL, sample: S.settings.writingSample || '' });
           for (const b of fleshable) {

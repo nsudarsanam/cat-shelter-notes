@@ -44,9 +44,21 @@ export async function readText(canvas, progress) {
 const FIX = { O: '0', o: '0', l: '1', I: '1', '|': '1', S: '5', B: '8', Z: '2' };
 const fixDigits = (s) => s.replace(/[OolI|SBZ]/g, (c) => FIX[c]);
 
+// 'female', 'male', or '' when the sheet doesn't say or could be read either way.
+function parseSex(text) {
+  const t = text.replace(/spay(ed)?\s*(\/|or)\s*neuter(ed)?/gi, ' ');
+  const found = new Set();
+  if (/\b(female|spayed)\b/i.test(t)) found.add('female');
+  if (/\b(male|neutered)\b/i.test(t)) found.add('male');
+  // "Sex: F", "Sex: M/N", "Sex: SF" (not a printed "M F" pair of tick boxes)
+  const m = t.match(/\b(?:sex|gender)\b\s*[:.\-]?\s*(?:([MF])(?:\s*\/\s*[SNIU])?|[SNU]\s*\/?\s*([MF])|([MF])[SN])\b(?!\s*\/?\s*[MF]\b)/i);
+  if (m) found.add((m[1] || m[2] || m[3]).toUpperCase() === 'F' ? 'female' : 'male');
+  return found.size === 1 ? [...found][0] : '';
+}
+
 // ACR numbers look like "ACR" followed by a long number.
 export function parseSheet(text) {
-  const out = { acr: '', name: '', candidates: [] };
+  const out = { acr: '', name: '', sex: parseSex(text), candidates: [] };
   const re = /A\s*C\s*R[ \t:#.\-_]*([A-Z]?\d[\dOolI|SBZ]{3,}\d)/gi;
   let m;
   while ((m = re.exec(text))) {

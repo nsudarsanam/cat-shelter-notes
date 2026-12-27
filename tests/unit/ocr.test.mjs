@@ -38,3 +38,12 @@ test('[R12] lists extra candidates when several numbers match', () => {
   const r = parseSheet('ACR 1111111111\nACR 2222222222');
   assert.deepEqual(r.candidates, ['1111111111', '2222222222']);
 });
+
+test('[R55] reads the sex when the sheet prints it', () => {
+  for (const t of ['Sex: F', 'SEX F/S', 'Sex: SF', 'Gender: Female', 'Spayed Female', 'Sex FS']) assert.equal(parseSheet(t).sex, 'female', t);
+  for (const t of ['Sex: M', 'Sex: M/N', 'Sex: MN', 'Neutered Male', 'gender - male']) assert.equal(parseSheet(t).sex, 'male', t);
+});
+
+test('[R55] leaves the sex blank when unclear', () => {
+  for (const t of ['Name: Pixel', 'Sex: M F', 'Sex: M / F', 'Male   Female', 'Spayed/Neutered: Y', 'Sex:', 'Friendly']) assert.equal(parseSheet(t).sex, '', t);
+});

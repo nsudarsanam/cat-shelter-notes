@@ -188,3 +188,20 @@ test('[R16] cats can be added by hand, and the same name is not added twice', as
   assert.equal((await app.dump('shifts'))[0].blocks.length, 1);
   await app.done();
 });
+
+test('[R55] the sex can be set when adding a cat and changed on its page', async () => {
+  const app = await env.open();
+  await app.seed({ shifts: [empty()] });
+  await app.nav('#/scan');
+  await app.page.click('text=Type it instead');
+  await app.page.fill('input[placeholder="Cat’s name"]', 'Pixel');
+  await app.page.selectOption('select[data-field="sex"]', 'female');
+  await app.page.click('text=Use this cat');
+  await app.page.waitForSelector('textarea');
+  assert.equal((await app.dump('cats'))[0].sex, 'female');
+  assert.equal(await app.page.inputValue('select[data-field="sex"]'), 'female');
+  await app.page.selectOption('select[data-field="sex"]', 'male');
+  await app.settle();
+  assert.equal((await app.dump('cats'))[0].sex, 'male');
+  await app.done();
+});
