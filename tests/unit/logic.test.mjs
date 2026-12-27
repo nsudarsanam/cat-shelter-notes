@@ -217,3 +217,34 @@ test('[R48] the usage log is compact and never grows past its limit', async () =
   assert.ok(usageText().endsWith('1 tap copy\n'));
   delete globalThis.localStorage;
 });
+
+import { visitMinutes } from '../../js/logic.js';
+
+const at = (min, catId, kind = 'cat', extra = {}) => ({ shiftId: 's', catId, kind, createdAt: 1_000_000 + min * 60_000, ...extra });
+const visit = (b, photos) => visitMinutes({ catId: 'a', ...b }, { id: 's' }, photos);
+
+test('[R53] time runs from the first scan or photo to the notes photo taken on leaving', () => {
+  assert.equal(visit({}, [at(0, 'a', 'sheet'), at(10, 'a'), at(25, 'a', 'notes')]), 25);
+  assert.equal(visit({}, [at(0, 'a', 'notes')]), null);
+  assert.equal(visit({}, [at(0, 'a')]), null);
+});
+
+test('[R53] notes photographed in a batch at the end do not stretch the time', () => {
+  const batch = [at(0, 'a'), at(12, 'a'), at(20, 'b'), at(30, 'b'), at(90, 'a', 'notes'), at(91, 'b', 'notes')];
+  assert.equal(visit({}, batch), 12);
+  assert.equal(visitMinutes({ catId: 'b' }, { id: 's' }, batch), 10);
+});
+
+test('[R53] a typed number wins, and library photos and long gaps are ignored', () => {
+  assert.equal(visit({ minutes: 55 }, [at(0, 'a'), at(5, 'a')]), 55);
+  assert.equal(visit({ minutes: 0 }, [at(0, 'a'), at(5, 'a')]), null);
+  assert.equal(visit({}, [at(0, 'a'), at(8, 'a'), at(600, 'a', 'cat', { library: true })]), 8);
+  assert.equal(visit({}, [at(0, 'a'), at(600, 'a', 'notes')]), null);
+});
+
+test('[R53] [R2] only visits of 30 minutes or more are mentioned in the report', () => {
+  const names = new Map([['a', { id: 'a', name: 'Pixel' }]]);
+  const shift = { id: 's', blocks: [blk('a', 'purred')] };
+  assert.equal(buildPost(shift, names, [at(0, 'a'), at(29, 'a')]), '[b]Pixel[/b]\npurred');
+  assert.equal(buildPost(shift, names, [at(0, 'a'), at(43, 'a')]), '[b]Pixel[/b]\npurred\nWe spent about 45 minutes together.');
+});

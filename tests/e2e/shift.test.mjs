@@ -202,3 +202,25 @@ test('[R47] a cat marked priority stays so, is badged, and is grouped in the rep
   assert.equal(await app.report(), '[b]Bento[/b]\nshy');
   await app.done();
 });
+
+test('[R53] a cat photo then the notes photo times the visit; the minutes can be typed over', async () => {
+  const app = await env.open();
+  await app.seed(roster);
+  await app.openCat('Bento');
+  await app.chooseFile('text=Take photo', await app.image(['cat']));
+  await app.page.waitForSelector('.photos img');
+  await app.writeNote('cuddled');
+  await app.page.evaluate(() => { const real = Date.now; Date.now = () => real() + 35 * 60_000; });
+  await app.chooseFile('button:has-text("✍️ Notes")', await app.image(['notes']));
+  await app.page.waitForSelector('.nphoto img');
+  await app.settle();
+  assert.match(await app.report(), /We spent about 35 minutes together\.$/);
+  await app.openCat('Bento');
+  const box = 'input[type=number]';
+  assert.match(await app.page.getAttribute(box, 'placeholder'), /About 35/);
+  await app.page.fill(box, '10');
+  await app.page.press(box, 'Tab');
+  await app.settle();
+  assert.equal(await app.report(), '[b]Bento[/b]\ncuddled');
+  await app.done();
+});

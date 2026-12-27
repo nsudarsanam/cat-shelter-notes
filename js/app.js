@@ -1,7 +1,7 @@
 import { log, watchUsage, usageText } from './usage.js';
 import * as db from './db.js';
 import { h, uid, dateKey, fmtDate, fmtBytes, debounce, toast, copyText, autosize } from './util.js';
-import { normAcr, hasText, noteText, blockText, visitText, OUTCOMES, clearOldVisitorDetails, withoutVisitorDetails, catBlocks, isEmptyBlock, catLabel, reportText, bestPhoto, stripHeader, reportOrder, sectionOf, buildAdoptionPost, buildPost as buildPostText, previousNote as previousNoteIn, newShiftCatOrder, planPhotoExport } from './logic.js';
+import { normAcr, hasText, noteText, blockText, visitText, OUTCOMES, clearOldVisitorDetails, withoutVisitorDetails, catBlocks, isEmptyBlock, catLabel, reportText, bestPhoto, stripHeader, reportOrder, sectionOf, buildAdoptionPost, visitMinutes, buildPost as buildPostText, previousNote as previousNoteIn, newShiftCatOrder, planPhotoExport } from './logic.js';
 import { processImage, ocrCanvas } from './images.js';
 import { readText, parseSheet } from './ocr.js';
 import { transcribe, testKey, polishNotes, DEFAULT_MODEL } from './transcribe.js';
@@ -123,11 +123,12 @@ async function ensureCat({ name, acr }) {
   return cat;
 }
 
-async function addPhotos(files, { catId, shiftId, kind }) {
+async function addPhotos(files, { catId, shiftId, kind, library }) {
   for (const f of files) {
     const { full, thumb, score } = await processImage(f, kind === 'sheet' ? 1200 : kind === 'notes' ? 2000 : 1600);
     await db.put('photos', {
       id: uid(), catId, shiftId, kind, blob: full, thumb, score, createdAt: Date.now(), exported: false,
+      ...(library ? { library: true } : {}), // when it was added says nothing about when it was taken
       ...(kind === 'notes' ? { status: 'waiting', error: '' } : {}),
     });
   }
@@ -613,7 +614,7 @@ async function CatPage(blockId) {
   await loadPhotos();
   const addP = (capture) => pickFiles({ capture, multiple: !capture }, async (files) => {
     toast('Saving photo…');
-    await addPhotos(files, { catId: cat.id, shiftId: sh.id, kind: 'cat' });
+    await addPhotos(files, { catId: cat.id, shiftId: sh.id, kind: 'cat', library: !capture });
     loadPhotos();
   });
   const addNotesPhoto = () => pickFiles({ capture: true }, async (files) => {
@@ -648,6 +649,12 @@ async function CatPage(blockId) {
     h('div.chips', {}, S.settings.phrases.map((p) => chip(p, p.replace(/\.?$/, '.')))));
   phrases.ontoggle = () => { phrasesOpen = phrases.open; };
 
+  const auto = visitMinutes({ ...b, minutes: null }, sh, await db.byIndex('photos', 'shiftId', sh.id));
+  const minutesIn = h('input', { type: 'number', inputmode: 'numeric', min: 0, value: b.minutes ?? '', placeholder: auto ? `About ${auto} (from your photos)` : 'Not known yet' });
+  minutesIn.onchange = async () => {
+    b.minutes = minutesIn.value === '' ? null : Math.max(0, Math.round(Number(minutesIn.value)));
+    await saveShift(sh);
+  };
   page.classList.add('withbar');
   page.append(
     top(catLabel(cat), '#/', priorityButton(cat, true)),
@@ -665,6 +672,7 @@ async function CatPage(blockId) {
     showSheet ? h('label', {}, 'Extra notes') : null,
     h('div.notebox', {}, note),
     phrases,
+    h('label', {}, 'Minutes with this cat'), minutesIn,
     // Always on screen, where the thumb is: taking the cat's photo comes first during a shift.
     h('div.actionbar', {},
       h('button.primary.shoot', { onclick: () => addP(true) }, '📷 Take photo'),
@@ -783,7 +791,7 @@ async function ScanPage() {
   return page;
 }
 
-const buildPost = (sh) => buildPostText(sh, S.cats);
+const buildPost = (sh, photos) => buildPostText(sh, S.cats, photos);
 
 async function ReviewPage() {
   const sh = curShift();
@@ -796,7 +804,7 @@ async function ReviewPage() {
   const allPhotos = await db.all('photos');
   const notesWaiting = allPhotos.filter((p) => p.kind === 'notes' && p.shiftId === sh.id && ['waiting', 'reading', 'failed'].includes(p.status));
   const clearable = allPhotos.filter((p) => p.blob && (p.exported || (p.kind === 'notes' && p.status === 'done')));
-  const post = buildPost(sh);
+  const post = buildPost(sh, allPhotos);
   const adoption = buildAdoptionPost(sh, S.cats);
   const flagged = catBlocks(sh).filter((b) => b.flag).map(nameOf);
 
@@ -842,7 +850,7 @@ async function ReviewPage() {
       const ta = textEditor(b, sh, { field: 'polished' });
       ta.addEventListener('input', () => {
         const pre = page.querySelector('pre.out.shift'), visits = page.querySelector('pre.out.adoption');
-        if (pre) pre.textContent = buildPost(sh);
+        if (pre) pre.textContent = buildPost(sh, allPhotos);
         if (visits) visits.textContent = buildAdoptionPost(sh, S.cats);
       });
       page.append(h('div.card', {}, h('div.name', {}, b.type === 'cat' ? nameOf(b) : b.type === 'visit' ? 'Adoption visit' : 'Other note'),
@@ -874,7 +882,7 @@ async function ReviewPage() {
   page.append(
     h('h2', {}, 'Step 1 · Paste the shift report'),
     post ? h('pre.out.shift', {}, post) : h('p.mute', {}, 'Nothing to copy yet. Write some notes first.'),
-    h('button.primary.full', { disabled: !post, onclick: async () => toast((await copyText(buildPost(sh))) ? 'Shift report copied' : 'Copy failed, select the text and copy it') }, 'Copy shift report'),
+    h('button.primary.full', { disabled: !post, onclick: async () => toast((await copyText(buildPost(sh, allPhotos))) ? 'Shift report copied' : 'Copy failed, select the text and copy it') }, 'Copy shift report'),
     adoption ? [
       h('h2', {}, 'Adoption report (paste separately)'),
       h('pre.out.adoption', {}, adoption),
@@ -993,7 +1001,8 @@ async function CatInfoPage(catId) {
   const notes = [];
   for (const s of S.shifts) {
     const b = s.blocks.find((x) => x.type === 'cat' && x.catId === cat.id && hasText(x));
-    if (b) notes.push(shortNote(fmtDate(s.date), noteText(b)));
+    const m = b && visitMinutes(b, s, photos);
+    if (b) notes.push(shortNote(fmtDate(s.date) + (m ? ` · about ${m} min` : ''), noteText(b)));
   }
   // Only the latest few show, so a long-stay cat's page doesn't grow without end.
   page.append(...notes.slice(0, NOTES_SHOWN));

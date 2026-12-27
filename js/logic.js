@@ -73,11 +73,39 @@ export function reportOrder(blocks, cats) {
   return ['cat', 'visit', 'priority', 'general'].flatMap((s) => blocks.filter((b) => sectionOf(b, cats) === s));
 }
 
+const LONGEST_VISIT = 180; // minutes; anything longer is a gap, not time with one cat
+
+/**
+ * Minutes spent with a cat, worked out from when things happened; null if it can't be told.
+ * Starts at the first sheet scan or photo. Ends with the photo of the notes, taken on leaving the
+ * cat (or the last photo). A notes photo taken after moving on to another cat doesn't count.
+ */
+export function visitMinutes(b, shift, photos) {
+  if (b.minutes != null) return b.minutes || null; // typed in by hand
+  const live = photos.filter((p) => p.shiftId === shift.id && !p.library);
+  const mine = live.filter((p) => p.catId === b.catId);
+  const seen = mine.filter((p) => p.kind !== 'notes').map((p) => p.createdAt);
+  if (!seen.length) return null;
+  const start = Math.min(...seen);
+  let end = Math.max(...seen);
+  for (const n of mine.filter((p) => p.kind === 'notes').sort((a, c) => a.createdAt - c.createdAt)) {
+    const movedOn = live.some((p) => p.catId !== b.catId && p.createdAt > end && p.createdAt < n.createdAt);
+    if (!movedOn && n.createdAt > end) end = n.createdAt;
+  }
+  const minutes = Math.round((end - start) / 60_000);
+  return minutes >= 1 && minutes <= LONGEST_VISIT ? minutes : null;
+}
+
 /** The shift post, in the forum's BBCode: a bold name over each note, and bold section headings. */
-export function buildPost(shift, cats) {
+export function buildPost(shift, cats, photos = []) {
   const included = shift.blocks.filter(hasText);
   const of = (s) => included.filter((b) => sectionOf(b, cats) === s);
-  const entry = (b) => `[b]${catLabel(cats.get(b.catId))}[/b]\n${reportText(b, cats)}`;
+  // Time only gets a mention for a long visit.
+  const long = (b) => {
+    const m = visitMinutes(b, shift, photos);
+    return m >= 30 ? `\nWe spent about ${Math.round(m / 5) * 5} minutes together.` : '';
+  };
+  const entry = (b) => `[b]${catLabel(cats.get(b.catId))}[/b]\n${reportText(b, cats)}${long(b)}`;
   const other = of('general').map((b) => reportText(b, cats));
   return [
     ...of('cat').map(entry),
