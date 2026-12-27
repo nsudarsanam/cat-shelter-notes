@@ -115,6 +115,7 @@ export function buildPolishRequest(entries, sample = '') {
     'Too abrupt: "Shy at first. Ate churu. Liked chin scratches. Sneezed twice. I changed the litter."',
     'Right: "Although a bit shy at first, this one was happy to have some churu, and chin scratches went down really well too. I did notice a couple of sneezes, and I changed the litter while I was there."',
     'Where the notes give a reason, a reaction or a photo, keep it and tie it in with "because", "since" or "which", or say it can be seen in the pictures.',
+    'This volunteer’s own style: plain, friendly and conversational, like talking to fellow volunteers. Mostly medium-length sentences joined with "and", "but" or "so". Everyday words such as "sweet as usual", "gobbled up" or "hung out with". No flowery or formal language.',
     'If the same fact is written twice, say it once.',
     ...(voice ? [
       'Below is an earlier post by this volunteer. Write in the same voice: the same sentence length, warmth and turns of phrase. It is ONLY a style example: never take any fact, name or event from it.',
