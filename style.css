@@ -54,3 +54,4 @@ input[type=search]{font:inherit;width:100%;border:1px solid var(--line);border-r
 .notebox{margin-top:10px}.phrases summary{display:inline-block;list-style:none;border:1px solid var(--line);background:var(--card);border-radius:99px;padding:8px 14px;margin:8px 0;font-size:15px}
 .phrases summary::-webkit-details-marker{display:none}
 .star{font-size:22px;min-width:48px;padding:6px 10px}
+.viewer{touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none}.viewer img{-webkit-touch-callout:none}.pager{display:flex;align-items:center;gap:14px;color:#fff;font-size:15px}

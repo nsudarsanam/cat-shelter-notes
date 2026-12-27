@@ -188,7 +188,43 @@ test('[R52] in the photo viewer Delete is on the left and Close on the right', a
   await app.openCat('Pixel');
   await app.chooseFile('text=Take photo', await app.image(['cat']));
   await app.page.click('.photos img');
+  await app.page.waitForSelector('.overlay .row button');
   const buttons = app.page.locator('.overlay .row button');
   assert.deepEqual(await buttons.allTextContents(), ['Delete', 'Use as cat’s picture', 'Close']);
+  await app.done();
+});
+
+test('[R54] photos of a cat can be swiped through, and Delete acts on the one shown', async () => {
+  const app = await env.open();
+  await app.seed({ cats: [{ id: 'a', name: 'Pixel', acr: '', status: 'active' }], shifts: [{ id: 's1', date: '2020-01-04', blocks: [{ catId: 'a' }] }] });
+  await app.openCat('Pixel');
+  for (const [n, word] of ['one', 'two', 'three'].entries()) {
+    await app.chooseFile('text=Take photo', await app.image([word]));
+    await app.page.waitForFunction((k) => document.querySelectorAll('.photos img').length === k, n + 1);
+  }
+  await app.page.click('.photos img >> nth=0');
+  const shown = () => app.page.textContent('.pager span');
+  const swipe = async (dx) => {
+    const b = await app.page.locator('.overlay img').boundingBox();
+    const x = b.x + b.width / 2, y = b.y + b.height / 2;
+    await app.page.mouse.move(x, y);
+    await app.page.mouse.down();
+    await app.page.mouse.move(x + dx, y + 5, { steps: 4 });
+    await app.page.mouse.up();
+  };
+  await app.page.waitForSelector('.pager');
+  assert.match(await shown(), /^1 of 3/);
+  await swipe(-120);
+  assert.match(await shown(), /^2 of 3/);
+  await swipe(-10); // a tap or wobble doesn't move
+  assert.match(await shown(), /^2 of 3/);
+  await swipe(120);
+  await swipe(120); // stops at the first
+  assert.match(await shown(), /^1 of 3/);
+  await app.page.click('[aria-label="Next photo"]');
+  const second = (await app.dump('photos')).sort((a, b) => a.createdAt - b.createdAt)[1];
+  await app.page.click('.overlay >> text=Delete');
+  await app.page.waitForFunction(() => document.querySelectorAll('.photos img').length === 2);
+  assert.ok(!(await app.dump('photos')).some((p) => p.id === second.id), 'the shown photo was deleted');
   await app.done();
 });

@@ -39,6 +39,7 @@ A requirement that isn't built yet is marked `(not built yet)` and must have a `
 - **R51** Adoption visits make their own post, headed **Adoptions**, with its own preview and copy button; they are not in the shift report.
 - **R52** In the photo viewer, Delete is on the left and Close on the right, where a thumb lands.
 - **R53** Time with each cat is worked out from the first sheet scan or photo to the photo of the notes taken on leaving, or else the last photo (a notes photo taken after moving on to another cat does not count, nor do library photos). It shows on the cat's page and history, can be typed over, and is mentioned in the report only when 30 minutes or more.
+- **R54** In the photo viewer, swiping left or right (or the arrows) moves through all that cat's photos, showing which one and its date; Delete and "Use as cat's picture" act on the one shown.
 - **R20** Cat history shows all earlier notes and photos; cats can be searched by name or ACR; a cat missing from the shift can be added to it.
 
 ## Photos

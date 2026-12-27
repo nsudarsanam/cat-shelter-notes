@@ -269,13 +269,44 @@ async function catPictures() {
   };
 }
 
-async function viewPhoto(p, onChange) {
+async function viewPhoto(first, onChange) {
+  // Every photo of this cat of the same sort, oldest first, so they can be swiped through.
+  const all = (await db.byIndex('photos', 'catId', first.catId)).filter((x) => x.kind === first.kind).sort((a, c) => a.createdAt - c.createdAt);
+  let at = Math.max(0, all.findIndex((x) => x.id === first.id));
+  let p = all[at] || first;
   const o = overlay();
   const close = () => o.remove();
-  const src = objURL(p.blob || p.thumb);
+  const img = h('img', { alt: '', draggable: 'false' });
+  const cleared = h('div.mute', {}, 'Full-size copy was cleared; showing thumbnail');
+  const count = h('span');
+  const prev = h('button.small', { 'aria-label': 'Previous photo', onclick: () => show(at - 1) }, '‹');
+  const next = h('button.small', { 'aria-label': 'Next photo', onclick: () => show(at + 1) }, '›');
+  const show = (i) => {
+    if (i < 0 || i >= all.length) return;
+    at = i;
+    p = all[at];
+    img.src = objURL(p.blob || p.thumb);
+    cleared.hidden = !!p.blob;
+    count.textContent = `${at + 1} of ${all.length} · ${fmtDate(dateKey(new Date(p.createdAt)), { month: 'short', day: 'numeric' })}`;
+    prev.disabled = at === 0;
+    next.disabled = at === all.length - 1;
+  };
+  let from = null;
+  o.classList.add('viewer');
+  o.onpointerdown = (e) => { from = e.target.closest('button') ? null : { x: e.clientX, y: e.clientY }; };
+  o.onpointerup = (e) => {
+    if (!from) return;
+    const dx = e.clientX - from.x, dy = e.clientY - from.y;
+    from = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) {
+      log('swipe');
+      show(at + (dx < 0 ? 1 : -1));
+    }
+  };
   o.append(
-    h('img', { src }),
-    p.blob ? null : h('div.mute', {}, 'Full-size copy was cleared; showing thumbnail'),
+    img,
+    cleared,
+    all.length > 1 ? h('div.pager', {}, prev, count, next) : null,
     h('div.row', {},
       h('button.danger', {
         onclick: async () => {
@@ -285,7 +316,7 @@ async function viewPhoto(p, onChange) {
           onChange?.();
         },
       }, 'Delete'),
-      p.kind === 'cat' && S.cats.get(p.catId) ? h('button', {
+      first.kind === 'cat' && S.cats.get(first.catId) ? h('button', {
         onclick: async () => {
           const c = S.cats.get(p.catId);
           c.photoId = p.id;
@@ -297,6 +328,7 @@ async function viewPhoto(p, onChange) {
       }, 'Use as cat’s picture') : null,
       h('button', { onclick: close }, 'Close')),
   );
+  show(at);
 }
 
 // ---------- pages ----------
